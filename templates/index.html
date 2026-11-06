@@ -273,6 +273,7 @@
     <button id="cht-btn-mu"    class="cht-tog on"  onclick="toggleChart('mu')"   ><i class="fa-solid fa-dna"></i> μ</button>
     <button id="cht-btn-temp"  class="cht-tog on"  onclick="toggleChart('temp')" ><i class="fa-solid fa-temperature-half"></i> Temp</button>
     <button id="cht-btn-pumps" class="cht-tog on"  onclick="toggleChart('pumps')"><i class="fa-solid fa-droplet"></i> Bombas</button>
+    <button id="cht-btn-co2"   class="cht-tog"     onclick="toggleChart('co2')"   ><i class="fa-solid fa-cloud"></i> CO₂</button>
     <span style="flex:1"></span>
     <button class="btn-csv" onclick="exportToCSV()" title="Descargar datos en formato CSV"><i class="fa-solid fa-file-csv"></i> CSV</button>
 
@@ -302,6 +303,10 @@
     <div class="cbox" id="cbox-pumps">
       <div class="cbox-t"><i class="fa-solid fa-droplet" style="color:var(--bl)"></i> Bombas</div>
       <div id="chart_div1"></div>
+    </div>
+    <div class="cbox" id="cbox-co2" style="display:none;">
+      <div class="cbox-t"><i class="fa-solid fa-cloud" style="color:var(--cy)"></i> CO₂ <span id="co2-last" style="margin-left:6px;font-family:var(--f-mono);font-size:10px;color:var(--tx3);">sin datos</span></div>
+      <div id="chart_div8"></div>
     </div>
   </div>
   </div> <!-- /tab-container #tab-charts -->

@@ -20,7 +20,7 @@ import Adafruit_BBIO.GPIO as GPIO
 import copy
 import csv
 import smbus2 as smbus
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from prompts import GENERATE_PROTOCOL_SYSTEM
 
 try:
@@ -938,6 +938,52 @@ def getCloudStatus():
         'error_msg'    : _cloud['error_msg'],
         'inject_count' : _cloud['inject_count'],
     })
+
+
+# ── CO2 (ESP32 → Pi → /co2/) ──────────────────────────────────────
+_co2_buf  = deque(maxlen=1440)   # ~2 h a una lectura cada 5 s
+_co2_lock = Lock()
+CO2_DIR   = os.path.dirname(os.path.abspath(__file__))
+_CO2_LIMITS = {'ppm': (0, 40000), 'temp': (-40, 85), 'hum': (0, 100)}
+
+@application.route('/co2/', methods=['POST'])
+def co2_post():
+    try:
+        d = request.get_json(silent=True)
+        if not isinstance(d, dict):
+            return jsonify({'error': 'JSON inválido'}), 400
+        row = {}
+        for k, (lo, hi) in _CO2_LIMITS.items():
+            if k in d:
+                v = d[k]
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+                    return jsonify({'error': 'valor inválido: ' + k}), 400
+                row[k] = v
+        if 'ppm' not in row:
+            return jsonify({'error': 'falta ppm'}), 400
+        row['ts'] = int(time.time())
+        with _co2_lock:
+            _co2_buf.append(row)
+            path = os.path.join(CO2_DIR, 'co2_' + time.strftime('%Y-%m-%d') + '.csv')
+            nuevo = not os.path.exists(path)
+            with open(path, 'a', newline='') as f:
+                w = csv.writer(f)
+                if nuevo:
+                    w.writerow(['ts', 'ppm', 'temp', 'hum'])
+                w.writerow([row['ts'], row['ppm'], row.get('temp', ''), row.get('hum', '')])
+        return jsonify({'ok': True})
+    except Exception:
+        return jsonify({'error': 'no se pudo guardar'}), 500
+
+@application.route('/co2/', methods=['GET'])
+def co2_get():
+    try:
+        n = min(max(request.args.get('n', 720, type=int), 1), 1440)
+        with _co2_lock:
+            serie = list(_co2_buf)[-n:]
+        return jsonify({'last': serie[-1] if serie else None, 'series': serie})
+    except Exception:
+        return jsonify({'error': 'no se pudo leer'}), 500
 
 
 @application.route('/changeDevice/<M>',methods=['POST'])

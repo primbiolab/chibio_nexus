@@ -356,7 +356,7 @@ var _LIGHT_OPTS = {
 var _tempSensors = {ir:true, target:true, int:true, ext:true};
 
 /* Estado de gráficas visibles */
-var _visibleCharts = {od:true, mu:true, temp:true, pumps:true};
+var _visibleCharts = {od:true, mu:true, temp:true, pumps:true, co2:false};
 
 /* Datos globales del último updateData para redibujar */
 var _lastData = null;
@@ -442,7 +442,7 @@ function drawChart2(numSeries,chartNum,times,s1,s2,s3,s4,s5,s6,xLabel,yLabel,ser
 
 /* Actualizar grid según gráficas visibles */
 function _updateChartGrid(){
-  var map={od:'cbox-od',mu:'cbox-mu',temp:'cbox-temp',pumps:'cbox-pumps'};
+  var map={od:'cbox-od',mu:'cbox-mu',temp:'cbox-temp',pumps:'cbox-pumps',co2:'cbox-co2'};
   var shown=Object.keys(_visibleCharts).filter(function(k){return _visibleCharts[k];});
   var n=shown.length;
   var grid=document.getElementById('charts4');
@@ -477,16 +477,59 @@ function _updateChartGrid(){
     /* 2 filas: primeras dos en fila 1, tercera ocupa fila 2 completa */
     grid.style.gridTemplateRows='1fr 1fr';
     document.getElementById(map[shown[2]]).style.gridColumn='1 / -1';
-  } else {
+  } else if(n===4){
     /* 4: 2×2 */
     grid.style.gridTemplateRows='1fr 1fr';
+  } else {
+    /* 5: 2×2 + la quinta a todo el ancho */
+    grid.style.gridTemplateRows='1fr 1fr 1fr';
+    document.getElementById(map[shown[4]]).style.gridColumn='1 / -1';
   }
+}
+
+/* ── CO₂ (ESP32 → Pi → BBB): sondeo de /co2/ solo mientras la gráfica está visible ── */
+var _co2Data=null, _co2Timer=null;
+function _co2Poll(){
+  fetch('/co2/?n=720').then(function(r){return r.ok?r.json():null;}).then(function(d){
+    if(!d)return;
+    _co2Data=d; _drawCo2();
+  }).catch(function(){});
+}
+function _co2SetPolling(on){
+  if(on&&!_co2Timer){_co2Poll();_co2Timer=setInterval(_co2Poll,5000);}
+  else if(!on&&_co2Timer){clearInterval(_co2Timer);_co2Timer=null;}
+}
+function _drawCo2(){
+  var lbl=document.getElementById('co2-last');
+  var d=_co2Data;
+  if(lbl)lbl.textContent=(d&&d.last)?(d.last.ppm.toFixed(0)+' ppm'+(d.last.temp!==undefined?' · '+d.last.temp.toFixed(1)+' °C':'')+(d.last.hum!==undefined?' · '+d.last.hum.toFixed(0)+' %':'')):'sin datos';
+  if(!_visibleCharts.co2||!d||!d.series.length)return;
+  if(typeof google==='undefined'||!google.visualization||!google.visualization.DataTable||!google.visualization.LineChart)return;
+  var el=document.getElementById('chart_div8');
+  if(!el)return;
+  var t1=d.series[d.series.length-1].ts;
+  var data=new google.visualization.DataTable();
+  data.addColumn('number','Minutos');
+  data.addColumn('number','CO₂');
+  d.series.forEach(function(p){data.addRow([(p.ts-t1)/60,p.ppm]);});
+  var isLight=document.documentElement.getAttribute('data-theme')==='light';
+  var opts=JSON.parse(JSON.stringify(isLight?_LIGHT_OPTS:_DARK_OPTS));
+  opts.colors=['#22d3ee'];
+  opts.legend={position:'none'};   // una sola serie: la leyenda solo roba alto
+  var ys=d.series.map(function(p){return p.ppm;}),lo=Math.min.apply(null,ys),hi=Math.max.apply(null,ys),pad=Math.max((hi-lo)*0.1,10);
+  opts.vAxis.viewWindow={min:Math.floor(lo-pad),max:Math.ceil(hi+pad)};   // sin forzar el 0: se ve la variación
+  opts.vAxis.title='ppm';
+  opts.vAxis.titleTextStyle={color:isLight?'#1e3a5f':'#607d95',fontSize:9,fontName:'Nunito'};
+  opts.hAxis.title='Minutos (0 = última lectura)';
+  opts.hAxis.titleTextStyle=opts.vAxis.titleTextStyle;
+  try{new google.visualization.LineChart(el).draw(data,opts);}catch(e){console.warn('Chart draw error co2',e);}
 }
 
 function toggleChart(key){
   _visibleCharts[key]=!_visibleCharts[key];
   var btn=document.getElementById('cht-btn-'+key);
   if(btn){btn.classList.toggle('on',_visibleCharts[key]);}
+  if(key==='co2')_co2SetPolling(_visibleCharts.co2);
   _updateChartGrid();
   /* Redibujar si hay datos */
   if(_lastData)_drawAllCharts(_lastData);
@@ -501,6 +544,7 @@ function toggleTempSensor(key){
 
 function _drawAllCharts(data){
   if(!data) return;
+  _drawCo2();
   var t=data.time.record+'';
   if(_visibleCharts.od)
     drawChart2(2,2,t,data.OD.record+'',data.OD.targetrecord+'','','','','','Tiempo (h)','OD','OD,Objetivo');
