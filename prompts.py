@@ -1,5 +1,5 @@
 """
-Prompts de sistema compartidos para las llamadas a Gemini.
+Prompts de sistema compartidos para las llamadas a la IA.
 
 Compartido entre app.py (BeagleBone) y mock_server.py para que ambos usen
 EXACTAMENTE el mismo contrato de generación de protocolos (Q8: antes divergían

@@ -17,6 +17,7 @@ import copy
 import csv
 import math
 import random
+import json
 import time
 from collections import deque
 from datetime import datetime
@@ -24,32 +25,38 @@ from threading import Lock
 from flask import Flask, render_template, jsonify, request
 from prompts import GENERATE_PROTOCOL_SYSTEM
 
-# ── Gemini (opcional — requiere config.py con GEMINI_API_KEY) ────
+# ── IA (opcional — requiere config.py con ANTHROPIC_API_KEY) ─────
 try:
-    from config import GEMINI_API_KEY
-    GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent'
-    _GEMINI_OK = True
+    import config as _config
+    ANTHROPIC_API_KEY = getattr(_config, 'ANTHROPIC_API_KEY', '')
 except ImportError:
-    _GEMINI_OK = False
+    ANTHROPIC_API_KEY = ''
+IA_URL = 'https://api.anthropic.com/v1/messages'
+IA_MODEL = 'claude-haiku-5-5'
 
-def _gemini_request(prompt, system_prompt=None, use_json_mode=False):
+def _ia_request(prompt, system_prompt=None):
+    """Llama a Claude y devuelve el texto de respuesta o lanza excepción."""
     import urllib.request as _req
-    import json as _json
-    contents = []
+
+    payload = {
+        'model': IA_MODEL,
+        'max_tokens': 4000,
+        'output_config': {'effort': 'low'},
+        'messages': [{'role': 'user', 'content': prompt}],
+    }
     if system_prompt:
-        contents.append({'role': 'user', 'parts': [{'text': '<<system>>\n' + system_prompt}]})
-    contents.append({'role': 'user', 'parts': [{'text': prompt}]})
-    gen_config = {'temperature': 0.1}
-    if use_json_mode:
-        gen_config['responseMimeType'] = 'application/json'
-    body = _json.dumps({
-        'contents': contents,
-        'generationConfig': gen_config
-    }).encode('utf-8')
-    req = _req.Request(GEMINI_URL, data=body, headers={'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY}, method='POST')
-    with _req.urlopen(req, timeout=30) as resp:
-        data = _json.loads(resp.read().decode('utf-8'))
-    return data['candidates'][0]['content']['parts'][0]['text']
+        payload['system'] = system_prompt
+
+    req = _req.Request(IA_URL, data=json.dumps(payload).encode('utf-8'), headers={
+        'Content-Type': 'application/json',
+        'x-api-key': ANTHROPIC_API_KEY,
+        'anthropic-version': '2023-06-01',
+    }, method='POST')
+    with _req.urlopen(req, timeout=25) as resp:
+        data = json.loads(resp.read().decode('utf-8'))
+    if data['stop_reason'] != 'end_turn':
+        raise RuntimeError('Respuesta incompleta de la IA: ' + str(data['stop_reason']))
+    return ''.join(b['text'] for b in data['content'] if b['type'] == 'text')
 
 # ── Configuración ────────────────────────────────────────────────
 # Cuando corre empacado por PyInstaller (--onefile), los datos extra
@@ -669,15 +676,15 @@ def analyzeProtocol():
 
 @app.route('/generateProtocol/', methods=['POST'])
 def generateProtocol():
-    if not _GEMINI_OK:
-        return jsonify({'error': 'config.py con GEMINI_API_KEY no encontrado. Crea el archivo con tu API key de Google.'}), 500
+    if not ANTHROPIC_API_KEY:
+        return jsonify({'error': 'config.py con ANTHROPIC_API_KEY no encontrado. Agrega tu clave de la API de Claude.'}), 500
     try:
         prompt_text = request.get_json().get('prompt', '').strip()
         if not prompt_text:
             return jsonify({'error': 'No se recibió prompt'}), 400
         system_prompt = GENERATE_PROTOCOL_SYSTEM  # Q8: prompt canónico compartido (prompts.py)
         import json as _json
-        text = _gemini_request(prompt_text, system_prompt, use_json_mode=True)
+        text = _ia_request(prompt_text, system_prompt)
         text_clean = text.strip()
         if text_clean.startswith('```'):
             text_clean = text_clean.split('\n', 1)[-1].rsplit('```', 1)[0].strip()

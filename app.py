@@ -2824,43 +2824,47 @@ def runExperiment(M,placeholder):
 #  CHI.BIO NEXUS — Endpoints de IA y envío directo de protocolo
 # ══════════════════════════════════════════════════════════════
 
-from config import GEMINI_API_KEY
-GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent'
+import config as _config
+# getattr: un config.py sin la clave deja la IA sin servicio, pero no impide arrancar el servidor
+ANTHROPIC_API_KEY = getattr(_config, 'ANTHROPIC_API_KEY', '')
+IA_URL = 'https://api.anthropic.com/v1/messages'
+IA_MODEL = 'claude-haiku-5-5'
 
-def _gemini_request(prompt, system_prompt=None, use_json_mode=False):
-    """Llama a Gemini y devuelve el texto de respuesta o lanza excepción."""
+def _ia_request(prompt, system_prompt=None):
+    """Llama a Claude y devuelve el texto de respuesta o lanza excepción."""
     import urllib.request as _req
 
-    contents = []
+    payload = {
+        'model': IA_MODEL,
+        'max_tokens': 4000,
+        'output_config': {'effort': 'low'},
+        'messages': [{'role': 'user', 'content': prompt}],
+    }
     if system_prompt:
-        contents.append({'role': 'user', 'parts': [{'text': '<<system>>\n' + system_prompt}]})
-    contents.append({'role': 'user', 'parts': [{'text': prompt}]})
+        payload['system'] = system_prompt
 
-    gen_config = {'temperature': 0.1}
-    if use_json_mode:
-        gen_config['responseMimeType'] = 'application/json'
-
-    body = json.dumps({
-        'contents': contents,
-        'generationConfig': gen_config,
-    }).encode('utf-8')
-
-    req = _req.Request(GEMINI_URL, data=body, headers={'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY}, method='POST')
-    with _req.urlopen(req, timeout=10) as resp:
+    req = _req.Request(IA_URL, data=json.dumps(payload).encode('utf-8'), headers={
+        'Content-Type': 'application/json',
+        'x-api-key': ANTHROPIC_API_KEY,
+        'anthropic-version': '2023-06-01',
+    }, method='POST')
+    with _req.urlopen(req, timeout=25) as resp:
         data = json.loads(resp.read().decode('utf-8'))
-    return data['candidates'][0]['content']['parts'][0]['text']
+    if data['stop_reason'] != 'end_turn':
+        raise RuntimeError('Respuesta incompleta de la IA: ' + str(data['stop_reason']))
+    return ''.join(b['text'] for b in data['content'] if b['type'] == 'text')
 
 
 @application.route('/analyzeProtocol/', methods=['POST'])
 def analyzeProtocol():
     """
-    Lee protocolo.py del disco, llama a Gemini y devuelve
+    Lee protocolo.py del disco, llama a la IA y devuelve
     el código fuente + descripción en lenguaje natural.
     Incluye caché por hash del código y rate-limit por IP.
     """
     import hashlib as _hashlib
     import os as _os
-    code = None   # si Gemini falla, el código igual se devuelve para que se vea qué protocolo hay
+    code = None   # si la IA falla, el código igual se devuelve para que se vea qué protocolo hay
     try:
         client_ip = _client_ip()
         if not _gemini_rate_ok(client_ip):
@@ -2896,7 +2900,7 @@ def analyzeProtocol():
             'PROTOCOLO:\n```python\n' + code + '\n```'
         )
 
-        text = _gemini_request(prompt)
+        text = _ia_request(prompt)
         _cache_put(_gemini_cache, code_hash, text)
         return jsonify({'analysis': text, 'code': code})
 
@@ -2909,8 +2913,7 @@ def analyzeProtocol():
 def generateProtocol():
     """
     Recibe un prompt en lenguaje natural y devuelve el AST JSON
-    del protocolo generado por Gemini para el Architect.
-    Usa responseMimeType=application/json para output estructurado.
+    del protocolo generado por la IA para el Architect.
     Body JSON: { "prompt": "..." }
     """
     try:
@@ -2929,7 +2932,7 @@ def generateProtocol():
 
         system_prompt = GENERATE_PROTOCOL_SYSTEM  # Q8: prompt canónico compartido (prompts.py)
 
-        text = _gemini_request(prompt_text, system_prompt, use_json_mode=True)
+        text = _ia_request(prompt_text, system_prompt)
         text_clean = text.strip()
         if text_clean.startswith('```'):
             text_clean = text_clean.split('\n', 1)[-1].rsplit('```', 1)[0].strip()

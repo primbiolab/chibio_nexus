@@ -22,11 +22,11 @@ echo "  ✓ Dependencias instaladas"
 
 # 2. Configuración de API key
 echo ""
-echo "[2/3] Configurando API key de Gemini..."
+echo "[2/3] Configurando API key de Claude..."
 if [ ! -f config.py ]; then
     cp config.example.py config.py
     echo "  ✓ config.py creado"
-    echo "  ⚠  IMPORTANTE: edita config.py con tu API key de Gemini:"
+    echo "  ⚠  IMPORTANTE: edita config.py con tu API key de Claude:"
     echo "       nano $CHIBIO_DIR/config.py"
 else
     echo "  ✓ config.py ya existe"
