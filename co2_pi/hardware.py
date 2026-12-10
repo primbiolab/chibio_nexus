@@ -46,8 +46,12 @@ class Hardware:
                 self._bomba(nombre, False)
             subprocess.run(['dtoverlay', 'pwm-gpio', 'gpio=%d' % SERVO_GPIO], check=True)
             time.sleep(1.0)
-            chip = next(c for c in Path('/sys/class/pwm').glob('pwmchip*')
-                        if 'pwm_gpio' in str(c.resolve()) and (c / 'export').exists())
+            # Cada `dtoverlay -r` deja un pwmchip huérfano: vale el que conserva `export`.
+            chips = [c for c in Path('/sys/class/pwm').glob('pwmchip*')
+                     if 'pwm_gpio' in str(c.resolve()) and (c / 'export').exists()]
+            if not chips:
+                raise RuntimeError('no aparecio el pwmchip de pwm-gpio para el servo')
+            chip = chips[0]
             (chip / 'export').write_text('0')
             time.sleep(0.5)
             self._pwm = chip / 'pwm0'
