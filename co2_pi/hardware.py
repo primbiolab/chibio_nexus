@@ -22,7 +22,14 @@ PERIODO_NS = 20_000_000
 PASO_US = 10                 # rampa del servo: sin ella da tirones
 PASO_S = 0.02
 ARRANQUE_ESCALONADO_S = 0.5
-SERVO_SUELTA_S = 30.0        # soltar el servo quieto: no zumba ni se calienta
+# El servo se mantiene con corriente todo el tiempo que corre el servicio. Soltarlo cuando
+# está quieto (lo que hacía `vigilar()`, borrado el 2026-12-10) parecía ahorrar zumbido y
+# calor, pero una válvula de pinza SIN par de retención se va a donde la manda la elasticidad
+# de la manguera, que en este montaje es CERRADA. Eso rompía tres cosas:
+#   - la purga creía la válvula abierta, no la movía, y la bomba de aire empujaba contra una
+#     salida cerrada: justo lo que el enclavamiento existe para evitar;
+#   - en los 10 min de ventana la válvula se iba abriendo y la medición perdía gas;
+#   - al reenergizar saltaba a la posición vieja antes de la rampa (el salto que se vio).
 
 
 class ErrorBomba(Exception):
@@ -36,7 +43,6 @@ class Hardware:
         self._us = VALVULA_US[ABIERTA]
         self._valvula = None
         self._bombas = {n: False for n in BOMBAS}
-        self._ultimo_movimiento = 0.0
 
     # ── ciclo de vida ──
     def abrir(self):
@@ -106,12 +112,6 @@ class Hardware:
                     time.sleep(ARRANQUE_ESCALONADO_S)
                 self._bomba('recirculacion', True)
 
-    def vigilar(self, ahora):
-        """Suelta el servo si lleva rato quieto. El llamador la invoca en cada vuelta."""
-        with self._lock:
-            if self._pwm and ahora - self._ultimo_movimiento > SERVO_SUELTA_S:
-                self._escribir('enable', 0)
-
     def estado(self):
         with self._lock:
             return {'valvula': self._valvula, 'bombas': dict(self._bombas)}
@@ -134,11 +134,11 @@ class Hardware:
     def _mover(self, destino):
         if not self._pwm:
             return
-        self._ultimo_movimiento = time.monotonic()
+        # `_us` es la posición real porque el servo nunca se suelta: escribirla antes de
+        # habilitar no mueve nada y evita el salto a la posición vieja.
         self._escribir('duty_cycle', self._us * 1000)
         self._escribir('enable', 1)
         while self._us != destino:
             self._us += max(-PASO_US, min(PASO_US, destino - self._us))
             self._escribir('duty_cycle', self._us * 1000)
             time.sleep(PASO_S)
-        self._ultimo_movimiento = time.monotonic()

@@ -197,7 +197,6 @@ class Servicio:
                         act = self.manual = sq.Actuadores(act.valvula, False, False)
             try:
                 self.hw.aplicar(act)
-                self.hw.vigilar(ahora)
                 self.error = ''
             except ErrorBomba as e:
                 self.error = str(e)
