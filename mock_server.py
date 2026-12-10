@@ -459,11 +459,32 @@ def getCloudStatus():
         'inject_count' : _cloud['inject_count'],
     })
 
-# ── CO2 (ESP32 → Pi → /co2/) — paridad con app.py ─────────────────
+# ── CO2 (módulo en la Pi → /co2/) — paridad con app.py ────────────
 _co2_buf  = deque(maxlen=1440)
 _co2_lock = Lock()
 CO2_DIR   = os.path.dirname(os.path.abspath(__file__))
 _CO2_LIMITS = {'ppm': (0, 40000), 'temp': (-40, 85), 'hum': (0, 100)}
+
+_co2_modulo = {'ts': 0, 'estado': None}
+_CO2_MOD_CAMPOS = ('fase', 'corriendo', 'ciclos', 'modo', 'ppm', 'od', 'valvula',
+                   'bombas', 'periodo_min', 'error', 'ultima')
+# Aquí no hay Raspberry Pi: el mock simula el módulo para poder desarrollar la interfaz.
+_co2_sim = {'fase': 'parada', 'corriendo': False, 'ciclos': 0, 'modo': 'secuencia',
+            'ppm': 450, 'od': 0.4, 'valvula': 'abierta',
+            'bombas': {'aire': False, 'recirculacion': False},
+            'periodo_min': 30.0, 'error': '', 'ultima': None}
+
+
+def _co2_guardar(row):
+    with _co2_lock:
+        _co2_buf.append(row)
+        path = os.path.join(CO2_DIR, 'co2_' + time.strftime('%Y-%m-%d') + '.csv')
+        nuevo = not os.path.exists(path)
+        with open(path, 'a', newline='') as f:
+            w = csv.writer(f)
+            if nuevo:
+                w.writerow(['ts', 'ppm', 'temp', 'hum'])
+            w.writerow([row['ts'], row['ppm'], row.get('temp', ''), row.get('hum', '')])
 
 @app.route('/co2/', methods=['POST'])
 def co2_post():
@@ -481,15 +502,7 @@ def co2_post():
         if 'ppm' not in row:
             return jsonify({'error': 'falta ppm'}), 400
         row['ts'] = int(time.time())
-        with _co2_lock:
-            _co2_buf.append(row)
-            path = os.path.join(CO2_DIR, 'co2_' + time.strftime('%Y-%m-%d') + '.csv')
-            nuevo = not os.path.exists(path)
-            with open(path, 'a', newline='') as f:
-                w = csv.writer(f)
-                if nuevo:
-                    w.writerow(['ts', 'ppm', 'temp', 'hum'])
-                w.writerow([row['ts'], row['ppm'], row.get('temp', ''), row.get('hum', '')])
+        _co2_guardar(row)
         return jsonify({'ok': True})
     except Exception:
         return jsonify({'error': 'no se pudo guardar'}), 500
@@ -503,6 +516,69 @@ def co2_get():
         return jsonify({'last': serie[-1] if serie else None, 'series': serie})
     except Exception:
         return jsonify({'error': 'no se pudo leer'}), 500
+
+@app.route('/co2/modulo/', methods=['POST'])
+def co2_modulo_post():
+    try:
+        d = request.get_json(silent=True)
+        if not isinstance(d, dict):
+            return jsonify({'error': 'JSON inválido'}), 400
+        estado = dict((k, d[k]) for k in _CO2_MOD_CAMPOS if k in d)
+        ppm = d.get('ppm')
+        if isinstance(ppm, (int, float)) and not isinstance(ppm, bool) \
+                and _CO2_LIMITS['ppm'][0] <= ppm <= _CO2_LIMITS['ppm'][1]:
+            _co2_guardar({'ts': int(time.time()), 'ppm': ppm})
+        with _co2_lock:
+            _co2_modulo['ts'] = int(time.time())
+            _co2_modulo['estado'] = estado
+        return jsonify({'ok': True})
+    except Exception:
+        return jsonify({'error': 'no se pudo guardar el estado del módulo'}), 500
+
+@app.route('/co2/modulo/', methods=['GET'])
+def co2_modulo_get():
+    try:
+        with _co2_lock:
+            ts, estado = _co2_modulo['ts'], _co2_modulo['estado']
+        if estado is None:          # sin Pi real, el mock muestra su propia simulación
+            estado, ts = _co2_sim, int(time.time())
+        return jsonify({'estado': estado,
+                        'edad_s': int(time.time()) - ts if ts else None})
+    except Exception:
+        return jsonify({'error': 'no se pudo leer el estado del módulo'}), 500
+
+@app.route('/co2/orden/', methods=['POST'])
+def co2_orden():
+    """En app.py esto reenvía a la Pi; aquí se aplica a la simulación."""
+    try:
+        d = request.get_json(silent=True)
+        if not isinstance(d, dict):
+            return jsonify({'error': 'JSON inválido'}), 400
+        accion = d.get('accion')
+        if accion == 'arrancar':
+            if 'periodo_min' in d:
+                p = float(d['periodo_min'])
+                if not 1.0 <= p <= 720.0:
+                    return jsonify({'error': 'periodo fuera de rango'}), 400
+                _co2_sim['periodo_min'] = p
+            _co2_sim.update(corriendo=True, fase='purga', modo='secuencia',
+                            valvula='abierta', bombas={'aire': True, 'recirculacion': True})
+        elif accion == 'detener':
+            _co2_sim.update(corriendo=False, fase='parada', modo='secuencia',
+                            valvula='abierta', bombas={'aire': False, 'recirculacion': False})
+        elif accion == 'manual':
+            _co2_sim.update(corriendo=False, fase='parada', modo='manual')
+            if d.get('valvula') in ('abierta', 'cerrada'):
+                _co2_sim['valvula'] = d['valvula']
+            if d.get('bomba') in _co2_sim['bombas']:
+                _co2_sim['bombas'][d['bomba']] = bool(d.get('on'))
+            if _co2_sim['bombas']['aire']:
+                _co2_sim['valvula'] = 'abierta'
+        else:
+            return jsonify({'error': 'accion desconocida'}), 400
+        return jsonify(_co2_sim)
+    except Exception:
+        return jsonify({'error': 'el módulo de CO2 no responde'}), 503
 
 @app.route('/changeDevice/<M>', methods=['POST'])
 def changeDevice(M):

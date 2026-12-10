@@ -940,11 +940,35 @@ def getCloudStatus():
     })
 
 
-# ── CO2 (ESP32 → Pi → /co2/) ──────────────────────────────────────
+# ── CO2 (módulo en la Raspberry Pi → /co2/) ───────────────────────
+# La Pi es dueña del hardware y de la secuencia de medición; aquí solo se guardan sus
+# lecturas, se cachea su estado y se le reenvían las órdenes de la interfaz. Detalle del
+# porqué de cada fase y de los tiempos: docs/co2-modulo.md.
 _co2_buf  = deque(maxlen=1440)   # ~2 h a una lectura cada 5 s
 _co2_lock = Lock()
 CO2_DIR   = os.path.dirname(os.path.abspath(__file__))
 _CO2_LIMITS = {'ppm': (0, 40000), 'temp': (-40, 85), 'hum': (0, 100)}
+
+CO2_PI_URL = 'http://192.168.7.1:8765'   # la Pi por el enlace USB; nunca por Wi-Fi
+CO2_PI_TIMEOUT = 3.0
+_co2_modulo = {'ts': 0, 'estado': None}
+# Lo que se acepta del empuje de la Pi. Es nuestra propia red, pero el estado acaba en el
+# navegador: se copia campo a campo en vez de reenviar el JSON tal cual.
+_CO2_MOD_CAMPOS = ('fase', 'corriendo', 'ciclos', 'modo', 'ppm', 'od', 'valvula',
+                   'bombas', 'periodo_min', 'error', 'ultima')
+
+
+def _co2_guardar(row):
+    """Añade una lectura al buffer de la gráfica y al CSV del día."""
+    with _co2_lock:
+        _co2_buf.append(row)
+        path = os.path.join(CO2_DIR, 'co2_' + time.strftime('%Y-%m-%d') + '.csv')
+        nuevo = not os.path.exists(path)
+        with open(path, 'a', newline='') as f:
+            w = csv.writer(f)
+            if nuevo:
+                w.writerow(['ts', 'ppm', 'temp', 'hum'])
+            w.writerow([row['ts'], row['ppm'], row.get('temp', ''), row.get('hum', '')])
 
 @application.route('/co2/', methods=['POST'])
 def co2_post():
@@ -962,15 +986,7 @@ def co2_post():
         if 'ppm' not in row:
             return jsonify({'error': 'falta ppm'}), 400
         row['ts'] = int(time.time())
-        with _co2_lock:
-            _co2_buf.append(row)
-            path = os.path.join(CO2_DIR, 'co2_' + time.strftime('%Y-%m-%d') + '.csv')
-            nuevo = not os.path.exists(path)
-            with open(path, 'a', newline='') as f:
-                w = csv.writer(f)
-                if nuevo:
-                    w.writerow(['ts', 'ppm', 'temp', 'hum'])
-                w.writerow([row['ts'], row['ppm'], row.get('temp', ''), row.get('hum', '')])
+        _co2_guardar(row)
         return jsonify({'ok': True})
     except Exception:
         return jsonify({'error': 'no se pudo guardar'}), 500
@@ -984,6 +1000,60 @@ def co2_get():
         return jsonify({'last': serie[-1] if serie else None, 'series': serie})
     except Exception:
         return jsonify({'error': 'no se pudo leer'}), 500
+
+
+@application.route('/co2/modulo/', methods=['POST'])
+def co2_modulo_post():
+    """La Pi empuja aquí su estado cada 5 s. Empuje y no sondeo: con 1 worker y 4 hilos,
+    un GET de Nexus a la Pi podría dejar colgado el único worker si la Pi no responde."""
+    try:
+        d = request.get_json(silent=True)
+        if not isinstance(d, dict):
+            return jsonify({'error': 'JSON inválido'}), 400
+        estado = dict((k, d[k]) for k in _CO2_MOD_CAMPOS if k in d)
+        ppm = d.get('ppm')
+        if isinstance(ppm, (int, float)) and not isinstance(ppm, bool) \
+                and _CO2_LIMITS['ppm'][0] <= ppm <= _CO2_LIMITS['ppm'][1]:
+            _co2_guardar({'ts': int(time.time()), 'ppm': ppm})
+        with _co2_lock:
+            _co2_modulo['ts'] = int(time.time())
+            _co2_modulo['estado'] = estado
+        return jsonify({'ok': True})
+    except Exception:
+        return jsonify({'error': 'no se pudo guardar el estado del módulo'}), 500
+
+
+@application.route('/co2/modulo/', methods=['GET'])
+def co2_modulo_get():
+    try:
+        with _co2_lock:
+            ts, estado = _co2_modulo['ts'], _co2_modulo['estado']
+        return jsonify({'estado': estado,
+                        'edad_s': int(time.time()) - ts if ts else None})
+    except Exception:
+        return jsonify({'error': 'no se pudo leer el estado del módulo'}), 500
+
+
+@application.route('/co2/orden/', methods=['POST'])
+def co2_orden():
+    """Reenvía una orden de la interfaz a la Pi. Único camino: el navegador no la alcanza."""
+    import urllib.request as _req
+    try:
+        d = request.get_json(silent=True)
+        if not isinstance(d, dict):
+            return jsonify({'error': 'JSON inválido'}), 400
+        cuerpo = json.dumps(d).encode('utf-8')
+        if len(cuerpo) > 4096:
+            return jsonify({'error': 'orden demasiado grande'}), 400
+        peticion = _req.Request(CO2_PI_URL + '/orden/', data=cuerpo, headers={
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+        })
+        with _req.urlopen(peticion, timeout=CO2_PI_TIMEOUT) as resp:
+            return jsonify(json.loads(resp.read().decode('utf-8')))
+    except Exception as e:
+        print(str(datetime.now()) + ' [NEXUS] CO2 orden: ' + str(e))
+        return jsonify({'error': 'el módulo de CO2 no responde'}), 503
 
 
 @application.route('/changeDevice/<M>',methods=['POST'])

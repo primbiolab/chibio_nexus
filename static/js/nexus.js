@@ -47,6 +47,8 @@ function _updateLinkPill(){
   p.title='Última lectura válida: '+new Date(_lastOkAt).toTimeString().slice(0,8)+'. Los valores en pantalla pueden estar desactualizados. Clic para reintentar ahora.';
 }
 setInterval(_updateLinkPill,1000);
+/* La Pi empuja su estado cada 5 s: sondear más rápido no traería nada nuevo. */
+setInterval(function(){_co2ModPoll();},5000);
 function retryPoll(){ _pollInterval=2000; _pollTick(); }
 
 // ── Nexus Tab Navigation ──────────────────────────────────
@@ -533,6 +535,71 @@ function toggleChart(key){
   _updateChartGrid();
   /* Redibujar si hay datos */
   if(_lastData)_drawAllCharts(_lastData);
+}
+
+/* ══════════════════════════════════════════════════
+   Módulo CO₂ — la secuencia corre en la Raspberry Pi.
+   Nexus solo muestra el estado que la Pi empuja (GET /co2/modulo/) y le reenvía
+   las órdenes (POST /co2/orden/). El porqué de cada fase: docs/co2-modulo.md.
+══════════════════════════════════════════════════ */
+var _co2Mod=null;
+var _CO2_FASES={parada:'detenida',purga:'purgando',asentamiento:'asentando',
+                registro:'midiendo',reposo:'en reposo'};
+
+function _co2ModPoll(){
+  fetch('/co2/modulo/').then(function(r){return r.ok?r.json():null;}).then(function(d){
+    _co2Mod=(d&&d.estado&&d.edad_s!==null&&d.edad_s<30)?d.estado:null;
+    _co2PintarModulo();
+  }).catch(function(){ _co2Mod=null; _co2PintarModulo(); });
+}
+
+function _co2PintarModulo(){
+  var s=_co2Mod, txt=function(id,v){var e=document.getElementById(id);if(e)e.textContent=v;};
+  if(!s){
+    txt('co2-fase','sin módulo'); txt('co2-ppm','—'); txt('co2-slope','—'); txt('co2-ctr','');
+    _mb('Co2Switch',false); _mb('Co2Aire',false); _mb('Co2Recirc',false); _mb('Co2Valve',false);
+    return;
+  }
+  txt('co2-fase',s.error?s.error:(_CO2_FASES[s.fase]||s.fase));
+  txt('co2-ppm',s.ppm==null?'—':Math.round(s.ppm));
+  var m=s.ultima;
+  txt('co2-slope',m?m.pendiente_ppm_min.toFixed(1):'—');
+  txt('co2-ctr',m?('CTR '+m.ctr_mmol_l_h.toFixed(2)+' mmol/L/h · R² '+m.r2.toFixed(3)):'');
+  _mb('Co2Switch',!!s.corriendo);
+  _mb('Co2Aire',!!(s.bombas&&s.bombas.aire));
+  _mb('Co2Recirc',!!(s.bombas&&s.bombas.recirculacion));
+  _mb('Co2Valve',s.valvula==='cerrada');
+  var ic=document.querySelector('#Co2Valve i');
+  if(ic)ic.className='fa-solid '+(s.valvula==='cerrada'?'fa-lock':'fa-lock-open');
+}
+
+/* POST con cuerpo JSON: ajax() no manda cuerpo, así que va con fetch y su cabecera CSRF. */
+function _co2Orden(cuerpo){
+  fetch('/co2/orden/',{method:'POST',
+    headers:{'Content-Type':'application/json','X-Requested-With':'XMLHttpRequest'},
+    body:JSON.stringify(cuerpo)})
+    .then(function(r){return r.json().then(function(d){return {ok:r.ok,d:d};});})
+    .then(function(x){
+      if(!x.ok)throw new Error(x.d.error||'sin respuesta');
+      _co2Mod=x.d; _co2PintarModulo();
+    })
+    .catch(function(e){
+      spawnToast('err',null,'Módulo CO₂',String(e.message||e),4000);
+    });
+}
+
+function toggleCo2(){
+  if(_co2Mod&&_co2Mod.corriendo){ _co2Orden({accion:'detener'}); return; }
+  var p=_numVal('#Co2PeriodInput','Periodo'); if(p===null)return;
+  _co2Orden({accion:'arrancar',periodo_min:p});
+}
+function co2Bomba(nombre){
+  var on=!(_co2Mod&&_co2Mod.bombas&&_co2Mod.bombas[nombre]);
+  _co2Orden({accion:'manual',bomba:nombre,on:on});
+}
+function co2Valvula(){
+  var cerrada=_co2Mod&&_co2Mod.valvula==='cerrada';
+  _co2Orden({accion:'manual',valvula:cerrada?'abierta':'cerrada'});
 }
 
 function toggleTempSensor(key){

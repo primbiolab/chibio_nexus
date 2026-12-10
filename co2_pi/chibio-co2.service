@@ -1,0 +1,26 @@
+[Unit]
+Description=Modulo CO2 del Chi.Bio (secuencia de medicion)
+After=network-online.target
+Wants=network-online.target
+# Si falla 5 veces en 2 min deja de reintentar: un fallo de hardware no debe
+# convertirse en una tormenta de reinicios con las bombas parpadeando.
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/home/pi/co2_pi
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /home/pi/co2_pi/servidor.py
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+# El cierre ordenado abre la valvula y suelta el servo (~3 s).
+TimeoutStopSec=20
+# Red de seguridad: si el proceso muere sin ejecutar su finally, las bombas se apagan igual.
+ExecStopPost=-/usr/bin/pinctrl set 12 op dl
+ExecStopPost=-/usr/bin/pinctrl set 13 op dl
+
+[Install]
+WantedBy=multi-user.target

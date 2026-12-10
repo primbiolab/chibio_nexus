@@ -254,6 +254,8 @@ select.field{cursor:pointer;}
 .ib-rd{border-color:var(--rd);color:var(--rd);}
 @media (hover:hover) and (pointer:fine){.ib-rd:hover{background:var(--rd-d);}}
 .ib-sm{padding:3px 8px;font-size:11px;}
+/* Actuador manual encendido (módulo CO₂): mismo cian que su tarjeta y su gráfica. */
+.ib.on{background:var(--cy-d);border-color:var(--cy);color:var(--cy);}
 .pump-ct .ib-sm{padding:4px 14px;font-size:11px;}
 
 /* Mode buttons */

@@ -259,6 +259,41 @@
     </div>
   </div>
 
+  <!-- MÓDULO CO₂ (corre en la Raspberry Pi; ver docs/co2-modulo.md) -->
+  <div class="card c-cy" id="co2-card">
+    <div class="ch">
+      <div class="ch-ico" style="background:var(--cy-d);color:var(--cy)"><i class="fa-solid fa-cloud"></i></div>
+      <span class="ch-ttl">Módulo CO₂</span>
+      <span id="co2-fase" style="font-family:var(--f-mono);font-size:9px;color:var(--tx3);text-transform:uppercase;letter-spacing:1px;">sin módulo</span>
+    </div>
+    <div class="cb">
+      <div style="display:flex;align-items:center;gap:16px;">
+        <div style="display:flex;flex-direction:column;gap:2px;">
+          <div style="font-size:9px;font-weight:700;color:var(--tx3)">CONCENTRACIÓN</div>
+          <div style="font-family:var(--f-mono);font-size:20px;font-weight:600;color:var(--cy);line-height:1" id="co2-ppm">—</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:2px;">
+          <div style="font-size:9px;font-weight:700;color:var(--tx3)">ÚLTIMA PENDIENTE</div>
+          <div style="font-family:var(--f-mono);font-size:20px;font-weight:600;color:var(--tx);line-height:1" id="co2-slope">—</div>
+        </div>
+      </div>
+      <div class="row" style="gap:7px;">
+        <span class="lbl" style="min-width:68px;font-size:11px;">Periodo</span>
+        <input id="Co2PeriodInput" type="number" class="num-field" step="1" min="1" max="720" value="30" style="flex:1" aria-label="Minutos entre mediciones de CO2">
+        <span class="lbl" style="font-size:11px;color:var(--tx3);">min</span>
+      </div>
+      <div class="row" style="gap:7px;">
+        <span class="lbl" style="min-width:68px;font-size:11px;">Manual</span>
+        <button class="ib ib-sm" id="Co2Valve" onclick="co2Valvula()" aria-label="Abrir o cerrar la válvula de aire"><i class="fa-solid fa-lock-open"></i></button>
+        <button class="ib ib-sm" id="Co2Aire" onclick="co2Bomba('aire')" aria-label="Bomba de aireación"><i class="fa-solid fa-wind"></i></button>
+        <button class="ib ib-sm" id="Co2Recirc" onclick="co2Bomba('recirculacion')" aria-label="Bomba de recirculación"><i class="fa-solid fa-arrows-rotate"></i></button>
+        <span style="flex:1"></span>
+        <span id="co2-ctr" style="font-family:var(--f-mono);font-size:10px;color:var(--tx3);"></span>
+      </div>
+      <button class="mb" id="Co2Switch" onclick="toggleCo2()"><i class="fa-solid fa-cloud"></i> Secuencia CO₂</button>
+    </div>
+  </div>
+
   </div> <!-- /tab-container #tab-setup -->
 </div><!-- /col-l -->
 
