@@ -35,7 +35,10 @@ SEGURO = Actuadores(ABIERTA, False, False)
 @dataclass
 class Config:
     periodo_s: float = 1800.0        # una medición cada 30 min
-    purga_umbral_ppm: float = 600.0  # purga por criterio, no por tiempo
+    # La purga termina cuando la lectura deja de bajar, no al cruzar un valor fijo: el aire
+    # del laboratorio puede estar a 1400 ppm y un umbral absoluto nunca se cumpliría.
+    purga_meseta_ppm: float = 40.0
+    purga_meseta_s: float = 20.0
     purga_max_s: float = 240.0
     asentamiento_s: float = 150.0    # T90 del sensor (<120 s) + mezcla del lazo
     registro_max_s: float = 450.0
@@ -94,6 +97,7 @@ class Secuencia:
         self.t_fase = 0.0
         self.t_ciclo = 0.0
         self.puntos = []
+        self.purga_muestras = []
         self.od_inicial = None
         self.od_ultimo = None
         self.ciclos = 0
@@ -104,10 +108,12 @@ class Secuencia:
         self.estado = PURGA
         self.t_fase = self.t_ciclo = ahora
         self.puntos = []
+        self.purga_muestras = []
 
     def detener(self):
         self.estado = PARADA
         self.puntos = []
+        self.purga_muestras = []
 
     @property
     def corriendo(self):
@@ -132,7 +138,9 @@ class Secuencia:
         medicion = None
 
         if self.estado == PURGA:
-            if (ppm is not None and ppm <= self.cfg.purga_umbral_ppm) or t >= self.cfg.purga_max_s:
+            if ppm is not None:
+                self.purga_muestras.append((t, float(ppm)))
+            if self._purga_terminada(t):
                 self._pasar_a(ASENTAMIENTO, ahora)
 
         elif self.estado == ASENTAMIENTO:
@@ -160,6 +168,20 @@ class Secuencia:
     def _pasar_a(self, estado, ahora):
         self.estado = estado
         self.t_fase = ahora
+
+    def _purga_terminada(self, t):
+        """Acaba cuando la lectura se aplana: el lazo ya tiene el aire que entra por la bomba.
+
+        Mirar la meseta y no un valor absoluto hace que funcione con cualquier caudal y con
+        cualquier CO2 ambiente, que en un laboratorio cerrado pasa de 1400 ppm.
+        """
+        if t >= self.cfg.purga_max_s:
+            return True
+        ventana = [(ts, p) for ts, p in self.purga_muestras if ts >= t - self.cfg.purga_meseta_s]
+        if len(ventana) < 4 or t - ventana[0][0] < self.cfg.purga_meseta_s * 0.8:
+            return False
+        valores = [p for _, p in ventana]
+        return max(valores) - min(valores) <= self.cfg.purga_meseta_ppm
 
     def _motivo_de_corte(self, t, ppm):
         if ppm is not None and ppm >= self.cfg.ppm_techo:
