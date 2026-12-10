@@ -4,6 +4,9 @@
 # Scripts de shell: siempre LF (Linux/BeagleBone)
 *.sh text eol=lf
 
+# Unidades systemd: siempre LF (con CRLF systemd no las carga)
+*.service text eol=lf
+
 # PowerShell: siempre CRLF (Windows)
 *.ps1 text eol=crlf
 
