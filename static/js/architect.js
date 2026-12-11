@@ -33,6 +33,19 @@ const META = {
   loop:        {label:'Bucle',                ico:'fa-repeat',           col:'#f59e0b'},
   trigger:     {label:'Trigger (Condición)',  ico:'fa-bolt',             col:'#f87171'},
   log:         {label:'Mensaje en Consola',   ico:'fa-terminal',         col:'#10b981'},
+  co2:         {label:'Módulo CO₂',           ico:'fa-cloud',            col:'#06b6d4'},
+};
+
+// Módulo de CO₂ (Raspberry Pi): acción → ítem de SetOutputOn y valor. Texto = lo que ve el usuario y la consola.
+const CO2_ACCIONES = {
+  seq_on:         ['CO2',      1, 'Iniciar secuencia automática'],
+  seq_off:        ['CO2',      0, 'Detener secuencia (estado seguro)'],
+  aire_on:        ['CO2Aire',  1, 'Encender bomba de aire'],
+  aire_off:       ['CO2Aire',  0, 'Apagar bomba de aire'],
+  recirc_on:      ['CO2Recirc',1, 'Encender recirculación'],
+  recirc_off:     ['CO2Recirc',0, 'Apagar recirculación'],
+  valvula_cerrar: ['CO2Valve', 1, 'Cerrar válvula'],
+  valvula_abrir:  ['CO2Valve', 0, 'Abrir válvula'],
 };
 
 const LED_WL = {LEDB:'457nm',LEDC:'500nm',LEDD:'523nm',LEDF:'623nm',LEDH:'600nm',LEDI:'550nm',LEDV:'Blanco'};
@@ -150,6 +163,7 @@ function mkNode(type){
     case 'loop':        return {...b, count:10, children:[]};
     case 'trigger':     return {...b, tvar:'OD', op:'>=', val:0.5, behavior:'wait', children:[]};
     case 'log':         return {...b, msg:'Mensaje de control'};
+    case 'co2':         return {...b, accion:'valvula_abrir', periodo:30};
     default: return b;
   }
 }
@@ -167,13 +181,14 @@ function cloneNodeDeep(n) {
 // ── Saneado de datos externos (import .chibio, postMessage, Gemini) ──
 // type/enums/números llegan a innerHTML y a compileFSM: solo se conservan valores conocidos.
 function _sanitizeImportedAST(list) {
-  const NUM = ['duration','power','temp','temp_start','temp_end','val','od','speed','p1','p2','zig','count'];
+  const NUM = ['duration','power','temp','temp_start','temp_end','val','od','speed','p1','p2','zig','count','periodo'];
   const ENUM = {   // campo → [valores válidos, valor por defecto seguro]
     led: [['LEDB','LEDC','LEDD','LEDF','LEDG','LEDH','LEDI','LEDV'], 'LEDB'],
     pump: [['Pump1','Pump2','Pump3','Pump4'], 'Pump1'],
     unit: [['sec','min','gen'], 'min'], mode: [['on','off','pulse'], 'off'], state: [['on','off'], 'on'],
     tvar: [['OD','GrowthRate','Temp','FP1','FP2','FP3','Generations'], 'OD'],
     op: [['>','<','>=','<=','=='], '>='], behavior: [['wait','if'], 'wait'],
+    accion: [Object.keys(CO2_ACCIONES), 'seq_off'],   // ante la duda, el estado seguro
   };
   const out = [];
   (Array.isArray(list) ? list : []).forEach(function(n) {
@@ -254,6 +269,7 @@ function checkSingletons() {
     'thermostat','ramp_temp','led','uv','laser','pump', // Hardware
     'turbidostat','chemostat','zigzag',                  // Modos de Control
     'measure_od',                                        // Sensores
+    'co2',                                               // Módulo CO₂
     'wait','loop','trigger','log'                        // Flujo y Lógica
   ];
 
@@ -633,6 +649,16 @@ function buildForm(node, body, parentArr){
     }
 
     case 'log': row('Mensaje', txtInput('msg', node.msg)); break;
+
+    case 'co2': {
+      const rPer = row('Periodo (min)', numInput('periodo', node.periodo, 1, 720, 1));
+      row('Acción', selEl('accion', Object.entries(CO2_ACCIONES).map(([k,v])=>[k,v[2]]), node.accion, (val) => {
+        rPer.style.display = (val === 'seq_on') ? 'flex' : 'none';
+      }));
+      rPer.style.display = (node.accion === 'seq_on') ? 'flex' : 'none';
+      note('<i class="fa-solid fa-info-circle"></i> Las órdenes manuales detienen la secuencia. Cerrar la válvula apaga antes la bomba de aire.','info');
+      break;
+    }
   }
 }
 
@@ -797,6 +823,7 @@ function validate(nodes,errs,warns,M){
         else if (n.type === 'wait' && n.unit === 'sec') c = n.duration || 0;
         else if ((n.type === 'led' || n.type === 'uv') && n.mode === 'pulse' && n.unit === 'sec') c = n.duration || 0;
         else if (n.type === 'measure_od') c = 3;
+        else if (n.type === 'co2') c = (n.accion === 'valvula_cerrar' || n.accion === 'valvula_abrir') ? 2.5 : 0.5;   // la válvula se mueve en rampa (~2 s)
         if (c > 0) { sT += c; sC++; }
       }
     }
@@ -826,7 +853,7 @@ function compileFSM(nodes, M, progName) {
     // interpolan en el código generado; sin esto, un AST manipulado (cliente
     // atacante o JSON de Gemini malformado) podría inyectar Python arbitrario.
     // El servidor revalida vía AST (HF-01); esto cierra además el camino cliente.
-    const _NUM_FIELDS = ['duration','power','temp','temp_start','temp_end','val','od','speed','p1','p2','zig'];
+    const _NUM_FIELDS = ['duration','power','temp','temp_start','temp_end','val','od','speed','p1','p2','zig','periodo'];
     const _LEDS  = ['LEDB','LEDC','LEDD','LEDF','LEDG','LEDH','LEDI','LEDV'];
     const _PUMPS = ['Pump1','Pump2','Pump3','Pump4'];
     function _num(v){ v = Number(v); return isFinite(v) ? v : 0; }
@@ -1001,6 +1028,13 @@ function compileFSM(nodes, M, progName) {
                 }
                 else if (_MODES.includes(n.type)) { modeLines(n).forEach(l => write(curr, l)); }
                 else if (n.type === 'log') { write(curr, `addTerminal(M, ${JSON.stringify(String(n.msg == null ? '' : n.msg))})`); }
+                else if (n.type === 'co2') {
+                    // Solo el mapa decide qué se emite: n.accion nunca se interpola en el código.
+                    const a = CO2_ACCIONES[n.accion] || CO2_ACCIONES.seq_off;
+                    if (a === CO2_ACCIONES.seq_on) write(curr, `SetOutputTarget(M, 'CO2', ${Math.min(720, Math.max(1, Math.round(n.periodo) || 30))})`);
+                    write(curr, `SetOutputOn(M, '${a[0]}', ${a[1]})`);
+                    write(curr, `addTerminal(M, 'CO2: ${a[2]}')`);
+                }
 
                 if (i === nodeList.length - 1 && curr !== exitState) write(curr, `sysData[M]['Custom']['Status'] = ${exitState}.0`);
             }

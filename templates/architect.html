@@ -112,6 +112,12 @@
     <div><div class="pn">Medir OD</div><div class="pd">Forzar lectura óptica</div></div>
   </div>
 
+  <div class="cat"><i class="fa-solid fa-cloud" style="color:var(--text3)"></i>Módulo CO₂</div>
+  <div class="pill" role="button" tabindex="0" draggable="true" data-btype="co2" onclick="addBlock('co2')" data-tip="Manda una orden al módulo de CO₂ de la Raspberry Pi: iniciar o detener la secuencia automática de medición, o encender y apagar la bomba de aire, la recirculación y la válvula. Cerrar la válvula apaga antes la bomba de aire.">
+    <div class="pi" style="background:rgba(6,182,212,.12);color:#06b6d4"><i class="fa-solid fa-cloud"></i></div>
+    <div><div class="pn">Módulo CO₂</div><div class="pd">Secuencia, bombas y válvula</div></div>
+  </div>
+
   <div class="cat"><i class="fa-solid fa-clock" style="color:var(--text3)"></i>Flujo y Lógica</div>
   <div class="pill" role="button" tabindex="0" draggable="true" data-btype="wait" onclick="addBlock('wait')" data-tip="Pausa el protocolo por un tiempo. Minutos=basado en ciclos del FSM (seguro). Segundos=bloqueo real (máx 15s). Generaciones=unidad biológica basada en la tasa de crecimiento.">
     <div class="pi" style="background:rgba(100,116,139,.12);color:#94a3b8"><i class="fa-solid fa-hourglass-half"></i></div>

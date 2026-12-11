@@ -1,0 +1,131 @@
+{
+  "version": "1.1",
+  "date": "2026-12-11T00:00:00.000Z",
+  "reactor": "M0",
+  "program": "C8",
+  "pumps": {
+    "Pump1": 1.0,
+    "Pump2": 1.0,
+    "Pump3": 1.0,
+    "Pump4": 1.0
+  },
+  "initialVol": 20.0,
+  "ast": [
+    {
+      "id": "n1",
+      "type": "init_temp",
+      "temp": 37.0
+    },
+    {
+      "id": "n2",
+      "type": "init_od",
+      "od": 0.3
+    },
+    {
+      "id": "n3",
+      "type": "init_stir",
+      "speed": 0.5
+    },
+    {
+      "id": "n4",
+      "type": "log",
+      "msg": "FUGAS 1/6: calentando a 37 C. Pon 20 mL de agua destilada y monta el lazo."
+    },
+    {
+      "id": "n5",
+      "type": "wait",
+      "unit": "min",
+      "duration": 10
+    },
+    {
+      "id": "n6",
+      "type": "log",
+      "msg": "FUGAS 2/6: anota los ppm del CUARTO ahora (antes de soplar)."
+    },
+    {
+      "id": "n7",
+      "type": "co2",
+      "accion": "valvula_abrir",
+      "periodo": 30
+    },
+    {
+      "id": "n8",
+      "type": "co2",
+      "accion": "aire_on",
+      "periodo": 30
+    },
+    {
+      "id": "n9",
+      "type": "co2",
+      "accion": "recirc_on",
+      "periodo": 30
+    },
+    {
+      "id": "n10",
+      "type": "log",
+      "msg": "FUGAS 3/6: SOPLA cerca de la entrada de aire hasta ~4000 ppm (mira la tarjeta CO2). Tienes 5 min."
+    },
+    {
+      "id": "n11",
+      "type": "wait",
+      "unit": "min",
+      "duration": 5
+    },
+    {
+      "id": "n12",
+      "type": "co2",
+      "accion": "aire_off",
+      "periodo": 30
+    },
+    {
+      "id": "n13",
+      "type": "co2",
+      "accion": "valvula_cerrar",
+      "periodo": 30
+    },
+    {
+      "id": "n14",
+      "type": "log",
+      "msg": "FUGAS 4/6: lazo SELLADO. El agua absorbe CO2 al inicio: espera 5 min."
+    },
+    {
+      "id": "n15",
+      "type": "wait",
+      "unit": "min",
+      "duration": 5
+    },
+    {
+      "id": "n16",
+      "type": "log",
+      "msg": "FUGAS 5/6: anota ppm INICIAL ahora. Quedan 10 min."
+    },
+    {
+      "id": "n17",
+      "type": "wait",
+      "unit": "min",
+      "duration": 10
+    },
+    {
+      "id": "n18",
+      "type": "log",
+      "msg": "FUGAS 6/6: anota ppm FINAL ahora. Pasa si (inicial-final)/(inicial-cuarto) < 0.03."
+    },
+    {
+      "id": "n19",
+      "type": "co2",
+      "accion": "valvula_abrir",
+      "periodo": 30
+    },
+    {
+      "id": "n20",
+      "type": "co2",
+      "accion": "recirc_off",
+      "periodo": 30
+    },
+    {
+      "id": "n21",
+      "type": "log",
+      "msg": "Fin de la prueba de fugas. Lazo abierto y bombas apagadas."
+    }
+  ]
+}
