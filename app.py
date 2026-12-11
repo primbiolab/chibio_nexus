@@ -952,10 +952,57 @@ _CO2_LIMITS = {'ppm': (0, 40000), 'temp': (-40, 85), 'hum': (0, 100)}
 CO2_PI_URL = 'http://192.168.7.1:8765'   # la Pi por el enlace USB; nunca por Wi-Fi
 CO2_PI_TIMEOUT = 3.0
 _co2_modulo = {'ts': 0, 'estado': None}
+# Hombre muerto de las bombas manuales: la Pi las apaga si nadie "mira" en 10 s. Nexus no
+# consulta a la Pi, así que la BBB le avisa en cada empuje si hay alguien mirando: un
+# navegador que sondeó /co2/modulo/ hace poco, o un protocolo corriendo.
+_CO2_VIVA_S = 15.0
+_co2_vista = {'hasta': 0.0}
+_co2_cfg = {'periodo_min': 30.0}     # periodo que usa el bloque de Architect al iniciar la secuencia
 # Lo que se acepta del empuje de la Pi. Es nuestra propia red, pero el estado acaba en el
 # navegador: se copia campo a campo en vez de reenviar el JSON tal cual.
 _CO2_MOD_CAMPOS = ('fase', 'corriendo', 'ciclos', 'modo', 'ppm', 'od', 'valvula',
                    'bombas', 'periodo_min', 'error', 'ultima')
+
+
+def _co2_viva():
+    if time.time() < _co2_vista['hasta']:
+        return True
+    return any(sysData[m]['Custom']['ON'] == 1 for m in ('M0','M1','M2','M3','M4','M5','M6','M7'))
+
+
+def _co2_pi_orden(d):
+    """Entrega una orden a la Pi y devuelve su respuesta. Lanza si no responde."""
+    import urllib.request as _req
+    peticion = _req.Request(CO2_PI_URL + '/orden/', data=json.dumps(d).encode('utf-8'), headers={
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+    })
+    with _req.urlopen(peticion, timeout=CO2_PI_TIMEOUT) as resp:
+        return json.loads(resp.read().decode('utf-8'))
+
+
+# Ítems de SetOutputOn/SetOutputTarget con los que el bloque «Módulo CO₂» de Architect manda
+# órdenes a la Pi. No son parte de sysData: se atienden antes de tocarlo.
+_CO2_ITEMS = ('CO2', 'CO2Aire', 'CO2Recirc', 'CO2Valve')
+
+def _co2_item_on(M, item, force):
+    if force not in (0, 1):
+        return ('', 400)
+    if item == 'CO2':
+        orden = {'accion': 'detener'} if force == 0 else \
+                {'accion': 'arrancar', 'periodo_min': _co2_cfg['periodo_min']}
+    elif item == 'CO2Valve':
+        orden = {'accion': 'manual', 'valvula': 'cerrada' if force else 'abierta'}
+    else:
+        orden = {'accion': 'manual', 'bomba': 'aire' if item == 'CO2Aire' else 'recirculacion',
+                 'on': bool(force)}
+    try:
+        _co2_pi_orden(orden)
+    except Exception as e:
+        print(str(datetime.now()) + ' [NEXUS] CO2 ' + item + ': ' + str(e))
+        addTerminal(M, 'CO2: el módulo no respondió a ' + item)
+        return ('', 503)
+    return ('', 204)
 
 
 def _co2_guardar(row):
@@ -1018,7 +1065,7 @@ def co2_modulo_post():
         with _co2_lock:
             _co2_modulo['ts'] = int(time.time())
             _co2_modulo['estado'] = estado
-        return jsonify({'ok': True})
+        return jsonify({'ok': True, 'viva': _co2_viva()})
     except Exception:
         return jsonify({'error': 'no se pudo guardar el estado del módulo'}), 500
 
@@ -1028,6 +1075,7 @@ def co2_modulo_get():
     try:
         with _co2_lock:
             ts, estado = _co2_modulo['ts'], _co2_modulo['estado']
+            _co2_vista['hasta'] = time.time() + _CO2_VIVA_S
         return jsonify({'estado': estado,
                         'edad_s': int(time.time()) - ts if ts else None})
     except Exception:
@@ -1037,20 +1085,15 @@ def co2_modulo_get():
 @application.route('/co2/orden/', methods=['POST'])
 def co2_orden():
     """Reenvía una orden de la interfaz a la Pi. Único camino: el navegador no la alcanza."""
-    import urllib.request as _req
     try:
         d = request.get_json(silent=True)
         if not isinstance(d, dict):
             return jsonify({'error': 'JSON inválido'}), 400
-        cuerpo = json.dumps(d).encode('utf-8')
-        if len(cuerpo) > 4096:
+        if len(json.dumps(d).encode('utf-8')) > 4096:
             return jsonify({'error': 'orden demasiado grande'}), 400
-        peticion = _req.Request(CO2_PI_URL + '/orden/', data=cuerpo, headers={
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-        })
-        with _req.urlopen(peticion, timeout=CO2_PI_TIMEOUT) as resp:
-            return jsonify(json.loads(resp.read().decode('utf-8')))
+        with _co2_lock:
+            _co2_vista['hasta'] = time.time() + _CO2_VIVA_S
+        return jsonify(_co2_pi_orden(d))
     except Exception as e:
         print(str(datetime.now()) + ' [NEXUS] CO2 orden: ' + str(e))
         return jsonify({'error': 'el módulo de CO2 no responde'}), 503
@@ -1165,6 +1208,12 @@ def SetOutputTarget(M,item, value):
     #General function used to set the output level of a particular item, ensuring it is within an acceptable range.
     global sysData
     item = str(item)
+    if item == 'CO2':    # periodo de la secuencia de CO2, en minutos (se usa al iniciarla)
+        try:
+            _co2_cfg['periodo_min'] = min(720.0, max(1.0, float(value)))
+        except ValueError:
+            return ('', 400)
+        return ('', 204)
     if item not in _ALLOWED_OUTPUT_ITEMS:
         return jsonify({'error': 'Item no permitido'}), 400
     value = float(value)
@@ -1185,7 +1234,7 @@ def SetOutputTarget(M,item, value):
 
 
     
-_ALLOWED_ON_ITEMS = _ALLOWED_OUTPUT_ITEMS | {'OD','Zigzag','Thermostat','Custom','Light'}
+_ALLOWED_ON_ITEMS = _ALLOWED_OUTPUT_ITEMS | {'OD','Zigzag','Thermostat','Custom','Light'} | set(_CO2_ITEMS)
 
 @application.route("/SetOutputOn/<item>/<force>/<M>",methods=['POST'])
 def SetOutputOn(M,item,force):
@@ -1200,6 +1249,8 @@ def SetOutputOn(M,item,force):
     except ValueError:
         return jsonify({'error': 'force inválido'}), 400
     M=_resolveM(M)
+    if item in _CO2_ITEMS:
+        return _co2_item_on(M, item, force)
     #The first statements are to force it on or off it the command is called in force mode (force implies it sets it to a given state, regardless of what it is currently in)
     if (force==1):
         sysData[M][item]['ON']=1

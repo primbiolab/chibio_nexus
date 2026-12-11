@@ -466,6 +466,8 @@ CO2_DIR   = os.path.dirname(os.path.abspath(__file__))
 _CO2_LIMITS = {'ppm': (0, 40000), 'temp': (-40, 85), 'hum': (0, 100)}
 
 _co2_modulo = {'ts': 0, 'estado': None}
+_co2_cfg = {'periodo_min': 30.0}
+_CO2_ITEMS = ('CO2', 'CO2Aire', 'CO2Recirc', 'CO2Valve')   # ítems del bloque de Architect
 _CO2_MOD_CAMPOS = ('fase', 'corriendo', 'ciclos', 'modo', 'ppm', 'od', 'valvula',
                    'bombas', 'periodo_min', 'error', 'ultima')
 # Aquí no hay Raspberry Pi: el mock simula el módulo para poder desarrollar la interfaz.
@@ -531,7 +533,7 @@ def co2_modulo_post():
         with _co2_lock:
             _co2_modulo['ts'] = int(time.time())
             _co2_modulo['estado'] = estado
-        return jsonify({'ok': True})
+        return jsonify({'ok': True, 'viva': True})
     except Exception:
         return jsonify({'error': 'no se pudo guardar el estado del módulo'}), 500
 
@@ -554,31 +556,51 @@ def co2_orden():
         d = request.get_json(silent=True)
         if not isinstance(d, dict):
             return jsonify({'error': 'JSON inválido'}), 400
-        accion = d.get('accion')
-        if accion == 'arrancar':
-            if 'periodo_min' in d:
-                p = float(d['periodo_min'])
-                if not 1.0 <= p <= 720.0:
-                    return jsonify({'error': 'periodo fuera de rango'}), 400
-                _co2_sim['periodo_min'] = p
-            _co2_sim.update(corriendo=True, fase='purga', modo='secuencia',
-                            valvula='abierta', bombas={'aire': True, 'recirculacion': True})
-        elif accion == 'detener':
-            _co2_sim.update(corriendo=False, fase='parada', modo='secuencia',
-                            valvula='abierta', bombas={'aire': False, 'recirculacion': False})
-        elif accion == 'manual':
-            _co2_sim.update(corriendo=False, fase='parada', modo='manual')
-            if d.get('valvula') in ('abierta', 'cerrada'):
-                _co2_sim['valvula'] = d['valvula']
-            if d.get('bomba') in _co2_sim['bombas']:
-                _co2_sim['bombas'][d['bomba']] = bool(d.get('on'))
-            if _co2_sim['bombas']['aire']:
-                _co2_sim['valvula'] = 'abierta'
-        else:
-            return jsonify({'error': 'accion desconocida'}), 400
-        return jsonify(_co2_sim)
+        return jsonify(_co2_aplicar(d))
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
     except Exception:
         return jsonify({'error': 'el módulo de CO2 no responde'}), 503
+
+def _co2_aplicar(d):
+    """Aplica una orden a la simulación y devuelve su estado. ValueError si la orden no vale."""
+    accion = d.get('accion')
+    if accion == 'arrancar':
+        if 'periodo_min' in d:
+            p = float(d['periodo_min'])
+            if not 1.0 <= p <= 720.0:
+                raise ValueError('periodo fuera de rango')
+            _co2_sim['periodo_min'] = p
+        _co2_sim.update(corriendo=True, fase='purga', modo='secuencia',
+                        valvula='abierta', bombas={'aire': True, 'recirculacion': True})
+    elif accion == 'detener':
+        _co2_sim.update(corriendo=False, fase='parada', modo='secuencia',
+                        valvula='abierta', bombas={'aire': False, 'recirculacion': False})
+    elif accion == 'manual':
+        _co2_sim.update(corriendo=False, fase='parada', modo='manual')
+        if d.get('valvula') in ('abierta', 'cerrada'):
+            _co2_sim['valvula'] = d['valvula']
+        if d.get('bomba') in _co2_sim['bombas']:
+            _co2_sim['bombas'][d['bomba']] = bool(d.get('on'))
+        if _co2_sim['bombas']['aire']:
+            _co2_sim['valvula'] = 'abierta'
+    else:
+        raise ValueError('accion desconocida')
+    return _co2_sim
+
+def _co2_item_on(item, force):
+    if force not in (0, 1):
+        return ('', 400)
+    if item == 'CO2':
+        orden = {'accion': 'detener'} if force == 0 else \
+                {'accion': 'arrancar', 'periodo_min': _co2_cfg['periodo_min']}
+    elif item == 'CO2Valve':
+        orden = {'accion': 'manual', 'valvula': 'cerrada' if force else 'abierta'}
+    else:
+        orden = {'accion': 'manual', 'bomba': 'aire' if item == 'CO2Aire' else 'recirculacion',
+                 'on': bool(force)}
+    _co2_aplicar(orden)
+    return ('', 204)
 
 @app.route('/changeDevice/<M>', methods=['POST'])
 def changeDevice(M):
@@ -670,6 +692,9 @@ def setOutputTarget(param, M, val):
         fval = float(val)
     except ValueError:
         return ('', 204)
+    if param == 'CO2':
+        _co2_cfg['periodo_min'] = min(720.0, max(1.0, fval))
+        return ('', 204)
     mut = _REACTOR_MUT.setdefault(M, {}).setdefault(param, {})
     mut['target'] = fval
     # Propagar a cfg para que la simulación siga el nuevo target
@@ -687,6 +712,11 @@ def setOutputTarget(param, M, val):
 @app.route('/SetOutputOn/<param>/<force>/<M>', methods=['POST'])
 def setOutputOn(param, force, M):
     M = _resolveM(M)
+    if param in _CO2_ITEMS:
+        try:
+            return _co2_item_on(param, int(force))
+        except ValueError:
+            return ('', 400)
     mut = _REACTOR_MUT.setdefault(M, {}).setdefault(param, {})
     if 'ON' not in mut:
         base_on = _build_sysdata(M).get(param, {}).get('ON', 0)

@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import RLock, Thread
+from threading import Event, RLock, Thread
 
 import secuencia as sq
 from hardware import ErrorBomba, Hardware
@@ -32,6 +32,8 @@ EMPUJE_S = 5.0         # ritmo del envío a Nexus
 OD_S = 30.0            # ritmo de lectura del OD del reactor
 SIN_PAGINA_S = 10.0    # en modo manual, apagar bombas si el panel se cerró
 RED_TIMEOUT = 3.0
+ESPERA_APLICAR_S = 2.5   # cabe la rampa de la válvula (2 s) bajo el timeout de 3 s de Nexus
+PAUSA_S = 0.1          # pausa máxima del bucle del hardware; una orden la interrumpe
 
 PAGINA = """<!doctype html><html lang="es"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Modulo CO2</title>
@@ -105,6 +107,8 @@ class Servicio:
         self.ultima_pagina = 0.0
         self.error = ''
         self.vivo = True
+        self.despertar = Event()   # una orden nueva despierta al bucle sin esperar su pausa
+        self.vueltas = 0           # vueltas del bucle ya aplicadas al hardware
 
     # ── estado que ven el panel y Nexus ──
     def instantanea(self):
@@ -157,6 +161,13 @@ class Servicio:
                 self.ultima_pagina = time.monotonic()
             else:
                 raise ValueError('accion desconocida')
+            v = self.vueltas
+        self.despertar.set()
+        # Responder con el estado ya aplicado: si no, la interfaz pinta el estado ANTERIOR.
+        # Hacen falta dos vueltas: la que estaba en curso pudo leer la orden vieja.
+        limite = time.monotonic() + ESPERA_APLICAR_S
+        while self.vueltas < v + 2 and time.monotonic() < limite:
+            time.sleep(0.005)
         return self.instantanea()
 
     def _manual_pedido(self, d):
@@ -173,22 +184,18 @@ class Servicio:
         return sq.Actuadores(valvula, aire, recirc)
 
     # ── bucle ──
+    # Dos hilos. Este solo avanza la secuencia y toca el hardware, así que una orden se aplica
+    # en milisegundos. Todo lo que puede quedarse esperando (UART del sensor, GET del OD, POST
+    # a Nexus: hasta 1-3 s cada uno) va en `entrada_salida`; si compartiera hilo, un clic de la
+    # interfaz esperaría a que terminara la lectura en curso.
     def bucle(self):
-        prox_lectura = prox_empuje = prox_od = 0.0
         while self.vivo:
             ahora = time.monotonic()
-            if ahora >= prox_lectura:
-                prox_lectura = ahora + LECTURA_S
-                self._leer()
-            if ahora >= prox_od and self.seq.corriendo:
-                prox_od = ahora + OD_S
-                self.od = self._leer_od()
-
-            # La secuencia recibe cada lectura UNA vez. El bucle gira cada 0,5 s y el sensor
-            # solo entrega cada 5 s: repetir el mismo valor inflaría la ventana con puntos
-            # falsos y el error del ajuste saldría 10 veces menor de lo real.
-            lectura, self.ppm_nueva = self.ppm_nueva, None
+            # La secuencia recibe cada lectura UNA vez. El bucle gira mucho más rápido que el
+            # sensor (5 s): repetir el mismo valor inflaría la ventana con puntos falsos y el
+            # error del ajuste saldría mucho menor de lo real.
             with self.lock:
+                lectura, self.ppm_nueva = self.ppm_nueva, None
                 if self.modo == 'secuencia':
                     act, med = self.seq.paso(ahora, lectura, self.od)
                 else:
@@ -203,9 +210,25 @@ class Servicio:
             except Exception as e:
                 self.error = 'fallo de hardware'
                 print('[CO2] hardware:', e, flush=True)
+            self.vueltas += 1
 
             if med is not None:
                 self._guardar_medicion(med)
+            self.despertar.wait(PAUSA_S)
+            self.despertar.clear()
+
+    def entrada_salida(self):
+        prox_lectura = prox_empuje = prox_od = 0.0
+        while self.vivo:
+            ahora = time.monotonic()
+            if ahora >= prox_lectura:
+                prox_lectura = ahora + LECTURA_S
+                self._leer()
+            if ahora >= prox_od and self.seq.corriendo:
+                prox_od = ahora + OD_S
+                od = self._leer_od()
+                with self.lock:
+                    self.od = od
             if ahora >= prox_empuje:
                 prox_empuje = ahora + EMPUJE_S
                 self._empujar()
@@ -217,10 +240,12 @@ class Servicio:
         if not self.sensor.precalentado:
             self.ppm = None
             return
-        self.ppm = self.ppm_nueva = self.sensor.leer()
-        if self.ppm is not None:
+        ppm = self.sensor.leer()
+        with self.lock:
+            self.ppm = self.ppm_nueva = ppm
+        if ppm is not None:
             self._csv('co2', ['fecha_hora', 'co2_ppm'],
-                      [time.strftime('%Y-%m-%d %H:%M:%S'), self.ppm])
+                      [time.strftime('%Y-%m-%d %H:%M:%S'), ppm])
 
     def _leer_od(self):
         """Lee el OD del reactor. Es un GET: no muta nada del experimento."""
@@ -234,7 +259,11 @@ class Servicio:
         cuerpo = json.dumps(self.instantanea()).encode('utf-8')
         req = urllib.request.Request(NEXUS + '/co2/modulo/', data=cuerpo, headers=XRW)
         try:
-            urllib.request.urlopen(req, timeout=RED_TIMEOUT).read()
+            resp = json.loads(urllib.request.urlopen(req, timeout=RED_TIMEOUT).read())
+            # Nexus no consulta a la Pi: si no, el hombre muerto del modo manual apagaría las
+            # bombas a los 10 s aunque haya un navegador abierto o un protocolo corriendo.
+            if resp.get('viva'):
+                self.ultima_pagina = time.monotonic()
         except Exception:
             pass   # Nexus caído no debe detener la medición
 
@@ -319,6 +348,7 @@ def main():
     servidor = ThreadingHTTPServer(ESCUCHA, Manejador)
     servidor.daemon_threads = True
     Thread(target=servidor.serve_forever, daemon=True).start()
+    Thread(target=SRV.entrada_salida, daemon=True).start()
     print('[CO2] escuchando en %s:%d' % ESCUCHA, flush=True)
     try:
         SRV.bucle()
