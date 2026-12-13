@@ -70,6 +70,7 @@ python -m PyInstaller --onefile --noconsole `
     --add-data "scripts\pc\instalar_todo.ps1;scripts\pc" `
     --add-data "scripts\pc\instalar_servicios.ps1;scripts\pc" `
     --add-data "scripts\pc\reiniciar_servicio.ps1;scripts\pc" `
+    --add-data "scripts\pc\detener_servicio.ps1;scripts\pc" `
     "$root\lanzador_real.py"
 
 Write-Host ""

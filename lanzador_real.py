@@ -699,6 +699,8 @@ class PanelControl(ctk.CTk):
         _card_title(srv_card, "📡", "SERVIDORES (NSSM)", padx=18, pady=(16, 8))
 
         self.srv_labels = {}
+        self.srv_toggle_btns = {}
+        self._srv_estado = {}
         servicios = [("ChibioCamera", "Servidor de cámara")]
         if self._use_tunnel:
             servicios.append(("ChibioTunnel", "Túnel Cloudflare"))
@@ -725,7 +727,16 @@ class PanelControl(ctk.CTk):
             self._make_button(
                 row, "Reiniciar", lambda n=nombre: self._accion_reiniciar_servicio(n),
                 width=116,
-            ).pack(side="left", padx=(3, 14), pady=8)
+            ).pack(side="left", padx=3, pady=8)
+            # Texto y color los fija _set_servicio_label según el estado real; hasta la
+            # primera consulta queda deshabilitado (no se sabe si detener o iniciar).
+            btn_toggle = self._make_button(
+                row, "Detener", lambda n=nombre: self._accion_detener_o_iniciar(n),
+                variant="danger", width=108,
+            )
+            btn_toggle.configure(state="disabled")
+            btn_toggle.pack(side="left", padx=(3, 14), pady=8)
+            self.srv_toggle_btns[nombre] = btn_toggle
 
         ctk.CTkFrame(srv_card, fg_color="transparent", height=8).pack()
 
@@ -1077,6 +1088,17 @@ class PanelControl(ctk.CTk):
         self.after(0, aplicar)
 
     def _set_servicio_label(self, nombre, estado, bbb_ok=True):
+        self._srv_estado[nombre] = estado
+        btn = self.srv_toggle_btns.get(nombre)
+        if btn:
+            if estado == "Running":
+                btn.configure(state="normal", text="Detener", fg_color=COLOR["err_d"],
+                              hover_color=COLOR["err"], border_color=COLOR["err"])
+            elif estado == "Stopped":
+                btn.configure(state="normal", text="Iniciar", fg_color=COLOR["gr_d"],
+                              hover_color=COLOR["gr"], border_color=COLOR["gr"])
+            else:   # NoExiste / StartPending / StopPending / Desconocido
+                btn.configure(state="disabled")
         label = self.srv_labels.get(nombre)
         if not label:
             return
@@ -1135,8 +1157,14 @@ class PanelControl(ctk.CTk):
             text.insert("1.0", self._contenido_logs_servicio(nombre))
             text.configure(state="disabled")
 
+        def copiar():
+            self.clipboard_clear()
+            self.clipboard_append(text.get("1.0", "end-1c"))
+            self._set_log(f"Logs de {nombre} copiados al portapapeles.")
+
         btns = ctk.CTkFrame(dlg, fg_color="transparent")
         btns.pack(pady=(0, 14))
+        self._make_button(btns, "Copiar", copiar, width=120).pack(side="left", padx=5)
         self._make_button(btns, "Actualizar", actualizar, width=120).pack(side="left", padx=5)
         self._make_button(btns, "Cerrar", dlg.destroy, width=120).pack(side="left", padx=5)
 
@@ -1156,6 +1184,38 @@ class PanelControl(ctk.CTk):
             ),
             f"{nombre} reiniciado. Verifica el estado.",
         )
+
+    def _accion_detener_o_iniciar(self, nombre):
+        if self._srv_estado.get(nombre) == "Running":
+            aviso = {
+                "ChibioTunnel": "Se cortará el acceso remoto a Nexus. Si nadie está frente a "
+                                "esta PC, no se podrá volver a encender a distancia.",
+                "ChibioCamera": "Nexus mostrará la cámara como desconectada hasta que lo "
+                                "vuelvas a iniciar.",
+            }.get(nombre, "")
+            if not self._msg_yesno(
+                "Detener servicio",
+                f"¿Detener {nombre}?\n\n{aviso}\n\nWindows pedirá confirmación de administrador.",
+                icon="warning",
+            ):
+                return
+            self._set_log(f"Deteniendo {nombre}...")
+            self._run_async(
+                lambda: _run_ps1_elevated("detener_servicio.ps1", extra_args=[f"-Servicio {nombre}"]),
+                f"{nombre} detenido. Verifica el estado.",
+            )
+        else:
+            if not self._msg_yesno(
+                "Iniciar servicio",
+                f"¿Iniciar {nombre}?\n\nWindows pedirá confirmación de administrador.",
+            ):
+                return
+            self._set_log(f"Iniciando {nombre}...")
+            # reiniciar_servicio.ps1 solo hace Start-Service si ya estaba detenido
+            self._run_async(
+                lambda: _run_ps1_elevated("reiniciar_servicio.ps1", extra_args=[f"-Servicio {nombre}"]),
+                f"{nombre} iniciado. Verifica el estado.",
+            )
 
     # ------------------------------------------------------------------
     # Diagnostico completo: igual que _verificar_estado pero con CAUSA
