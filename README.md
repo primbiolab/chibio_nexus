@@ -6,13 +6,13 @@
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.8+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python"/>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20BeagleBone-555555?style=flat-square" alt="Platform"/>
-  <img src="https://img.shields.io/badge/AI-Gemini%202.5%20Flash-4285F4?style=flat-square&logo=google&logoColor=white" alt="Gemini AI"/>
+  <img src="https://img.shields.io/badge/AI-Claude%20Haiku-D97757?style=flat-square&logo=anthropic&logoColor=white" alt="Claude AI"/>
   <img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="License"/>
 </p>
 
 ---
 
-Chi.Bio Nexus es la capa de software para los biorreactores [Chi.Bio](https://chi.bio/): control remoto desde el navegador, visualización en tiempo real de OD y tasa de crecimiento, editor visual de protocolos con asistencia de IA (Google Gemini), y streaming de cámara vía WebRTC. Corre en una **BeagleBone Black** conectada al hardware Chi.Bio y se expone al exterior vía **Cloudflare Tunnel**. Una **Raspberry Pi 4** le da red, cámara, túnel y el módulo de CO2. El panel de escritorio Windows (`ChiBioNexus-Real.exe`) corresponde al montaje anterior, en el que un PC hacía de pasarela.
+Chi.Bio Nexus es la capa de software para los biorreactores [Chi.Bio](https://chi.bio/): control remoto desde el navegador, visualización en tiempo real de OD y tasa de crecimiento, editor visual de protocolos con asistencia de IA (Claude), y streaming de cámara vía WebRTC. Corre en una **BeagleBone Black** conectada al hardware Chi.Bio y se expone al exterior vía **Cloudflare Tunnel**. Una **Raspberry Pi 4** le da red, cámara, túnel y el módulo de CO2. El panel de escritorio Windows (`ChiBioNexus-Real.exe`) corresponde al montaje anterior, en el que un PC hacía de pasarela.
 
 ---
 
@@ -34,7 +34,7 @@ Chi.Bio Nexus es la capa de software para los biorreactores [Chi.Bio](https://ch
 | Backend | Python · Flask · Gunicorn |
 | Hardware | BeagleBone Black (ARM Cortex-A8, Debian Linux 32-bit) |
 | Frontend | Vanilla JS · jQuery · Google Charts |
-| IA | Google Gemini 2.5 Flash Lite |
+| IA | Claude Haiku (API de Anthropic) |
 | Módulo de CO2 | Python en Raspberry Pi 4 · sensor MH-Z19C |
 | Cámara | FastAPI · aiortc · OpenCV · WebRTC H.264 |
 | Acceso remoto | Cloudflare Tunnel |
@@ -108,13 +108,13 @@ pkill -f gunicorn && sleep 2 && bash scripts/beaglebone/cb.sh
 chibio_nexus/
 ├── app.py                     ← Servidor Flask (BeagleBone)
 ├── mock_server.py             ← Servidor simulado (demo sin hardware)
-├── prompts.py                  ← Prompts de Gemini (compartidos por app.py y el simulador)
+├── prompts.py                  ← Prompts de la IA (compartidos por app.py y el simulador)
 ├── co2_pi/                    ← Módulo de CO2 (servicio de la Raspberry Pi)
 ├── protocolos/                ← Protocolos de Architect listos para importar
 ├── lanzador_dev.py            ← Lanzador del simulador
 ├── lanzador_real.py           ← Panel de control GUI (PC, hardware real)
 ├── compilar.ps1               ← Genera ChiBioNexus-Demo.exe y ChiBioNexus-Real.exe (PyInstaller)
-├── config.example.py          ← Template de configuración (Gemini API key)
+├── config.example.py          ← Template de configuración (clave de la API de Anthropic)
 ├── config_pc.example.py       ← Template de configuración del PC (túnel, hostnames)
 ├── requirements.txt           ← Dependencias BeagleBone
 ├── requirements-windows.txt   ← Dependencias PC Windows
