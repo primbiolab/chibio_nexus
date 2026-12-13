@@ -12,7 +12,7 @@
 
 ---
 
-Chi.Bio Nexus es la capa de software para los biorreactores [Chi.Bio](https://chi.bio/): control remoto desde el navegador, visualización en tiempo real de OD y tasa de crecimiento, editor visual de protocolos con asistencia de IA (Google Gemini), y streaming de cámara vía WebRTC. Corre en una **BeagleBone Black** conectada al hardware Chi.Bio y se expone al exterior vía **Cloudflare Tunnel**. El panel de escritorio Windows (`ChiBioNexus-Real.exe`) gestiona los servicios, la red y el acceso con un solo clic.
+Chi.Bio Nexus es la capa de software para los biorreactores [Chi.Bio](https://chi.bio/): control remoto desde el navegador, visualización en tiempo real de OD y tasa de crecimiento, editor visual de protocolos con asistencia de IA (Google Gemini), y streaming de cámara vía WebRTC. Corre en una **BeagleBone Black** conectada al hardware Chi.Bio y se expone al exterior vía **Cloudflare Tunnel**. Una **Raspberry Pi 4** le da red, cámara, túnel y el módulo de CO2. El panel de escritorio Windows (`ChiBioNexus-Real.exe`) corresponde al montaje anterior, en el que un PC hacía de pasarela.
 
 ---
 
@@ -23,6 +23,7 @@ Chi.Bio Nexus es la capa de software para los biorreactores [Chi.Bio](https://ch
 | **Control en tiempo real** | Bombas, agitación, temperatura, LEDs, UV |
 | **Monitoreo** | OD, tasa de crecimiento (μ), temperatura, actividad de bombas |
 | **Architect** | Editor visual de protocolos con generación y análisis de código Python via IA |
+| **Módulo de CO2** | Mide la producción de CO2 del cultivo con una Raspberry Pi, dos bombas y una válvula (en desarrollo) |
 | **Cámara WebRTC** | Stream de video H.264 1280×720 @ 30 fps |
 | **Acceso remoto** | Cloudflare Tunnel — acceso desde cualquier navegador sin abrir puertos |
 
@@ -34,6 +35,7 @@ Chi.Bio Nexus es la capa de software para los biorreactores [Chi.Bio](https://ch
 | Hardware | BeagleBone Black (ARM Cortex-A8, Debian Linux 32-bit) |
 | Frontend | Vanilla JS · jQuery · Google Charts |
 | IA | Google Gemini 2.5 Flash Lite |
+| Módulo de CO2 | Python en Raspberry Pi 4 · sensor MH-Z19C |
 | Cámara | FastAPI · aiortc · OpenCV · WebRTC H.264 |
 | Acceso remoto | Cloudflare Tunnel |
 
@@ -107,6 +109,8 @@ chibio_nexus/
 ├── app.py                     ← Servidor Flask (BeagleBone)
 ├── mock_server.py             ← Servidor simulado (demo sin hardware)
 ├── prompts.py                  ← Prompts de Gemini (compartidos por app.py y el simulador)
+├── co2_pi/                    ← Módulo de CO2 (servicio de la Raspberry Pi)
+├── protocolos/                ← Protocolos de Architect listos para importar
 ├── lanzador_dev.py            ← Lanzador del simulador
 ├── lanzador_real.py           ← Panel de control GUI (PC, hardware real)
 ├── compilar.ps1               ← Genera ChiBioNexus-Demo.exe y ChiBioNexus-Real.exe (PyInstaller)
@@ -119,7 +123,7 @@ chibio_nexus/
 │   ├── logo_negro.png
 │   └── nexus.ico              ← Icono de los ejecutables
 ├── camera/
-│   └── webrtc_server.py       ← Servidor de cámara WebRTC (Windows)
+│   └── webrtc_server.py       ← Servidor de cámara WebRTC
 ├── scripts/
 │   ├── pc/                    ← Scripts Windows (PC)
 │   │   ├── instalar_todo.ps1            ← Setup completo (1 click)
@@ -127,6 +131,7 @@ chibio_nexus/
 │   │   ├── activar_servicios_pc.ps1     ← Inicia servicios ya instalados
 │   │   ├── desactivar_servicios_pc.ps1  ← Detiene servicios ya instalados
 │   │   ├── reiniciar_servicio.ps1       ← Reinicia un servicio NSSM específico
+│   │   ├── detener_servicio.ps1         ← Detiene un servicio NSSM específico
 │   │   └── compartir_red_beaglebone.ps1 ← Configuración de red ICS
 │   └── beaglebone/             ← Scripts Linux (BeagleBone)
 │       ├── cb.sh                         ← Inicio del servidor
