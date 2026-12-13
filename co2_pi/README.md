@@ -1,7 +1,7 @@
 # co2_pi — servicio del módulo de CO2 (Raspberry Pi 4)
 
 Secuencia automática de medición de CO2 para el Chi.Bio. El porqué de cada decisión, los
-tiempos, las reglas y la prueba de aceptación están en **`docs/co2-modulo.md`**; aquí solo
+tiempos, las reglas y la prueba de aceptación están en **`chibio_nexus_proyecto/docs/modulo_co2/programacion_y_uso.md`**; aquí solo
 está cómo instalarlo y operarlo.
 
 ## Requisitos en la Pi
@@ -82,4 +82,4 @@ Cubren la máquina de estados y el ajuste; el resto se verifica en el hardware r
 | «sin módulo» en Nexus | `systemctl status chibio-co2`; que la Pi escuche en 192.168.7.1 |
 | Lecturas perdidas | `ls -l /dev/serial0` debe ser `ttyAMA0`, no `ttyS0` |
 | «la señal de … no subió» | cable de la bomba y fuente de 12 V |
-| Pendiente ≈ 0 con cultivo | válvula que no sella o fuga: prueba de `docs/co2-modulo.md` §6 |
+| Pendiente ≈ 0 con cultivo | válvula que no sella o fuga: prueba de `chibio_nexus_proyecto/docs/modulo_co2/programacion_y_uso.md` §6 |

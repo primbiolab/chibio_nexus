@@ -14,6 +14,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, RLock, Thread
@@ -27,7 +28,9 @@ NEXUS = 'http://192.168.7.2:5000'
 XRW = {'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/json'}
 DATOS = Path(__file__).resolve().parent / 'datos'
 
-LECTURA_S = 5.0        # ritmo de muestreo del sensor
+LECTURA_S = 5.0        # ritmo de muestreo del sensor (secuencia y CSV)
+VIVO_S = 1.0           # ritmo mientras la página /vivo/ está abierta
+VIVO_VIGENCIA_S = 10.0  # sin consultas en este tiempo, vuelve a LECTURA_S
 EMPUJE_S = 5.0         # ritmo del envío a Nexus
 OD_S = 30.0            # ritmo de lectura del OD del reactor
 SIN_PAGINA_S = 10.0    # en modo manual, apagar bombas si el panel se cerró
@@ -92,6 +95,101 @@ function tic(){fetch('/estado/').then(r=>r.json()).then(pintar)
 tic();setInterval(tic,2000);
 </script></html>"""
 
+PAGINA_VIVO = """<!doctype html><html lang="es"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>CO2 en vivo</title>
+<style>
+body{margin:0;background:#0f1419;color:#e6edf3;font:16px system-ui}
+main{max-width:920px;margin:0 auto;padding:16px}
+.big{font:700 76px system-ui;line-height:1;font-variant-numeric:tabular-nums}
+.big small{font-size:24px;color:#8b949e;font-weight:400}
+.fila{display:flex;gap:28px;flex-wrap:wrap;margin:8px 0 14px;color:#8b949e}
+.fila b{color:#e6edf3;font-variant-numeric:tabular-nums}
+canvas{width:100%;height:auto;background:#161b22;border-radius:8px}
+#e{color:#f0883e;min-height:1.3em}
+.ctl{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 14px}
+.ctl button{font:600 15px system-ui;padding:11px 16px;border-radius:8px;border:1px solid #30363d;
+background:#21262d;color:#e6edf3;cursor:pointer;min-width:132px}
+.ctl button.on{background:#1a7f37;border-color:#2ea043}
+.ctl button.cerr{background:#9a6700;border-color:#bf8700}
+.ctl button.rojo{background:#6e1f1f;border-color:#a33}
+.ctl button:disabled{opacity:.5;cursor:wait}
+</style>
+<main>
+<div class="big"><span id="v">--</span><small> ppm</small></div>
+<div class="fila"><span>Cambio (30 s) <b id="d">--</b> ppm/min</span><span>Mín <b id="mn">--</b></span>
+<span>Máx <b id="mx">--</b></span><span>Fase <b id="f">--</b></span><span>Lecturas <b id="n">0</b></span></div>
+<div class="ctl">
+<button id="bA" data-b="aire">Aire</button><button id="bR" data-b="recirculacion">Recirculación</button>
+<button id="bV">Válvula</button><button id="bS" class="cerr">Sellar</button><button id="bT" class="rojo">Apagar todo</button>
+</div>
+<div id="e"></div>
+<canvas id="c" width="920" height="380"></canvas>
+</main>
+<script>
+const $=i=>document.getElementById(i);
+const VENTANA=300;
+let S=[];
+function dibujar(){
+  const c=$('c'),g=c.getContext('2d'),W=c.width,H=c.height,m={l:60,r:14,t:14,b:28};
+  g.clearRect(0,0,W,H); g.font='13px system-ui';
+  if(S.length<2){g.fillStyle='#8b949e';g.fillText('esperando lecturas del sensor...',m.l+10,H/2);return;}
+  const t1=S[S.length-1][0],t0=t1-VENTANA,P=S.filter(p=>p[0]>=t0);
+  let lo=Math.min(...P.map(p=>p[1])),hi=Math.max(...P.map(p=>p[1]));
+  const pad=Math.max(25,(hi-lo)*0.12);lo=Math.max(0,lo-pad);hi=hi+pad;
+  const X=t=>m.l+(t-t0)/VENTANA*(W-m.l-m.r),Y=v=>H-m.b-(v-lo)/(hi-lo)*(H-m.t-m.b);
+  g.strokeStyle='#30363d';g.fillStyle='#8b949e';g.lineWidth=1;
+  for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,y=Y(v);g.beginPath();g.moveTo(m.l,y);g.lineTo(W-m.r,y);g.stroke();g.fillText(Math.round(v),6,y+4);}
+  for(let k=0;k<=5;k++){const t=t1-k*60;g.fillText(k?('-'+k+' min'):'ahora',X(t)-(k?18:22),H-8);}
+  g.strokeStyle='#39d0d8';g.lineWidth=2;g.beginPath();
+  P.forEach((p,i)=>{i?g.lineTo(X(p[0]),Y(p[1])):g.moveTo(X(p[0]),Y(p[1]));});g.stroke();
+  const u=P[P.length-1];g.fillStyle='#39d0d8';g.beginPath();g.arc(X(u[0]),Y(u[1]),4,0,7);g.fill();
+}
+let E={bombas:{},valvula:'abierta'};
+function estadoBotones(){
+  const b=E.bombas||{};
+  $('bA').textContent='Aire: '+(b.aire?'ENCENDIDA':'apagada');$('bA').classList.toggle('on',!!b.aire);
+  $('bR').textContent='Recirculación: '+(b.recirculacion?'ENCENDIDA':'apagada');$('bR').classList.toggle('on',!!b.recirculacion);
+  $('bV').textContent='Válvula: '+E.valvula;$('bV').classList.toggle('on',E.valvula==='abierta');
+}
+async function orden(o){
+  const r=await fetch('/orden/',{method:'POST',headers:{'X-Requested-With':'XMLHttpRequest'},body:JSON.stringify(o)});
+  const j=await r.json();if(!r.ok)throw new Error(j.error||'error');
+  E={bombas:j.bombas,valvula:j.valvula};estadoBotones();return j;
+}
+function accion(f){
+  document.querySelectorAll('.ctl button').forEach(x=>x.disabled=true);
+  f().then(()=>{$('e').textContent='';}).catch(e=>{$('e').textContent='Error: '+e.message;})
+   .finally(()=>document.querySelectorAll('.ctl button').forEach(x=>x.disabled=false));
+}
+document.querySelectorAll('[data-b]').forEach(x=>x.onclick=()=>accion(()=>
+  orden({accion:'manual',bomba:x.dataset.b,on:!(E.bombas||{})[x.dataset.b]})));
+$('bV').onclick=()=>accion(()=>{
+  if(E.valvula==='abierta'&&(E.bombas||{}).aire)
+    return orden({accion:'manual',bomba:'aire',on:false}).then(()=>orden({accion:'manual',valvula:'cerrada'}));
+  return orden({accion:'manual',valvula:E.valvula==='abierta'?'cerrada':'abierta'});});
+$('bS').onclick=()=>accion(()=>orden({accion:'manual',bomba:'aire',on:false}).then(()=>orden({accion:'manual',valvula:'cerrada'})));
+$('bT').onclick=()=>accion(()=>orden({accion:'detener'}));
+function pintar(d){
+  if(d.bombas){E={bombas:d.bombas,valvula:d.valvula};estadoBotones();}
+  S=d.serie;$('f').textContent=d.fase;$('n').textContent=S.length;
+  const u=S.length?S[S.length-1]:null;
+  $('v').textContent=(d.ppm==null)?'--':d.ppm;
+  let e='';
+  if(d.ppm==null)e='El sensor no entrega lectura (calentando o sin conexión).';
+  else if(u&&d.ahora-u[0]>10)e='Sin lecturas nuevas hace '+Math.round(d.ahora-u[0])+' s.';
+  $('e').textContent=e;
+  const rec=S.filter(p=>p[0]>=d.ahora-30);
+  if(rec.length>=2){const a=rec[0],b=rec[rec.length-1];$('d').textContent=b[0]>a[0]?((b[1]-a[1])/(b[0]-a[0])*60).toFixed(0):'--';}
+  else $('d').textContent='--';
+  const w=S.filter(p=>p[0]>=d.ahora-VENTANA).map(p=>p[1]);
+  $('mn').textContent=w.length?Math.min(...w):'--';$('mx').textContent=w.length?Math.max(...w):'--';
+  dibujar();
+}
+function tic(){fetch('/vivo/datos/').then(r=>r.json()).then(pintar)
+  .catch(()=>{$('e').textContent='Sin conexion con la Pi';}).finally(()=>setTimeout(tic,1000));}
+tic();
+</script></html>"""
+
 
 class Servicio:
     def __init__(self):
@@ -107,6 +205,9 @@ class Servicio:
         self.ultima_pagina = 0.0
         self.error = ''
         self.vivo = True
+        self.vivo_hasta = 0.0       # la página /vivo/ está abierta hasta este instante
+        self.serie = deque(maxlen=1800)   # (epoch, ppm) de las últimas lecturas, para /vivo/
+        self.ult_alimentacion = 0.0
         self.despertar = Event()   # una orden nueva despierta al bucle sin esperar su pausa
         self.vueltas = 0           # vueltas del bucle ya aplicadas al hardware
 
@@ -137,6 +238,14 @@ class Servicio:
                     'motivo': m.motivo,
                 },
             }
+
+    def vivo_datos(self, n=330):
+        e = self.hw.estado()      # fuera del lock: la rampa de la válvula tarda ~2 s
+        with self.lock:
+            self.vivo_hasta = time.monotonic() + VIVO_VIGENCIA_S
+            self.ultima_pagina = time.monotonic()   # la página abierta cuenta como "alguien mirando"
+            return {'ppm': self.ppm, 'fase': self.seq.estado, 'ahora': round(time.time(), 1),
+                    'bombas': e['bombas'], 'valvula': e['valvula'], 'serie': list(self.serie)[-n:]}
 
     def orden(self, d):
         """Deja la orden anotada; quien toca el hardware es el bucle, no el hilo HTTP."""
@@ -222,7 +331,7 @@ class Servicio:
         while self.vivo:
             ahora = time.monotonic()
             if ahora >= prox_lectura:
-                prox_lectura = ahora + LECTURA_S
+                prox_lectura = ahora + (VIVO_S if ahora < self.vivo_hasta else LECTURA_S)
                 self._leer()
             if ahora >= prox_od and self.seq.corriendo:
                 prox_od = ahora + OD_S
@@ -241,9 +350,18 @@ class Servicio:
             self.ppm = None
             return
         ppm = self.sensor.leer()
+        ahora = time.monotonic()
         with self.lock:
-            self.ppm = self.ppm_nueva = ppm
-        if ppm is not None:
+            self.ppm = ppm
+            if ppm is not None:
+                self.serie.append((round(time.time(), 1), ppm))
+            # Con /vivo/ abierta se lee cada segundo, pero la secuencia y el CSV siguen
+            # recibiendo una lectura cada LECTURA_S: su ajuste y sus tiempos suponen ese ritmo.
+            alimenta = ahora - self.ult_alimentacion >= LECTURA_S - 0.5
+            if alimenta:
+                self.ult_alimentacion = ahora
+                self.ppm_nueva = ppm
+        if alimenta and ppm is not None:
             self._csv('co2', ['fecha_hora', 'co2_ppm'],
                       [time.strftime('%Y-%m-%d %H:%M:%S'), ppm])
 
@@ -305,6 +423,10 @@ class Manejador(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/':
             self.responder(PAGINA, tipo='text/html')
+        elif self.path in ('/vivo', '/vivo/'):
+            self.responder(PAGINA_VIVO, tipo='text/html')
+        elif self.path.startswith('/vivo/datos/'):
+            self.responder(SRV.vivo_datos())
         elif self.path == '/estado/':
             SRV.ultima_pagina = time.monotonic()
             self.responder(SRV.instantanea())
