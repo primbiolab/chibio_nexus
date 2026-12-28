@@ -2,7 +2,7 @@
 # instalar_todo.ps1 — Setup completo de Chi.Bio Nexus en un PC nuevo (Windows)
 # Orquesta TODO lo que antes eran pasos manuales / scripts separados:
 #   1. Dependencias Python (requirements-windows.txt)
-#   2. config.py (Gemini API key)
+#   2. config.py (clave de la API de Claude)
 #   3. NSSM
 #   4. cloudflared.exe (descarga si falta)
 #   5. Login Cloudflare (UNICO paso manual: abre navegador, requiere cuenta)
@@ -133,18 +133,18 @@ if (-not (Test-Path $python)) {
 & $python -m pip install --quiet -r (Join-Path $proyecto "requirements-windows.txt")
 Ok "Dependencias instaladas en el venv ($python)"
 
-# ── 2. config.py (Gemini API key) ───────────────────────────────────────
-Step 2 "config.py (Gemini API key)"
+# ── 2. config.py (clave de la API de Claude) ───────────────────────────────────────
+Step 2 "config.py (clave de la API de Claude)"
 $configPath = Join-Path $proyecto "config.py"
 if (Test-Path $configPath) {
     Ok "config.py ya existe, no se toca"
 } else {
     Write-Host "  No tienes config.py todavia." -ForegroundColor Yellow
-    Write-Host "  Consigue tu key en: https://aistudio.google.com/apikey" -ForegroundColor Yellow
-    $key = Read-Host "  Pega tu GEMINI_API_KEY (Enter para dejarla como placeholder)"
-    if (-not $key) { $key = "your_gemini_api_key_here" }
+    Write-Host "  Consigue tu key en: https://console.anthropic.com/" -ForegroundColor Yellow
+    $key = Read-Host "  Pega tu ANTHROPIC_API_KEY (Enter para dejarla como placeholder)"
+    if (-not $key) { $key = "your_anthropic_api_key_here" }
     $key = $key -replace '"', '\"' -replace "'", "\'"
-    "GEMINI_API_KEY = `"$key`"" | Set-Content -Path $configPath -Encoding UTF8
+    "ANTHROPIC_API_KEY = `"$key`"" | Set-Content -Path $configPath -Encoding UTF8
     Ok "config.py creado"
 }
 

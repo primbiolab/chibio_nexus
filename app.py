@@ -147,21 +147,21 @@ def validate_path_params():
 
 lock=Lock()
 
-# ── Cache de análisis Gemini {hash_code: analysis_text} ──────────
-_gemini_cache = OrderedDict()
-# ── Cache de generación Gemini {hash_prompt: ast_json} ───────────
-_gemini_ast_cache = OrderedDict()
-_GEMINI_CACHE_MAX = 128   # tope de entradas por caché (evita OOM en la BBB)
+# ── Cache de análisis IA {hash_code: analysis_text} ──────────
+_ia_cache = OrderedDict()
+# ── Cache de generación IA {hash_prompt: ast_json} ───────────
+_ia_ast_cache = OrderedDict()
+_IA_CACHE_MAX = 128   # tope de entradas por caché (evita OOM en la BBB)
 # ── Rate-limit simple: {ip: [timestamp, ...]} ────────────────────
-_gemini_rate  = {}
-_gemini_rate_lock = Lock()
+_ia_rate  = {}
+_ia_rate_lock = Lock()
 _RATE_WINDOW  = 60   # segundos
 _RATE_LIMIT   = 10   # llamadas por ventana
 
 def _cache_put(cache, key, value):
     # inserción con tope: descarta la entrada más vieja pasado el límite
     cache[key] = value
-    while len(cache) > _GEMINI_CACHE_MAX:
+    while len(cache) > _IA_CACHE_MAX:
         cache.popitem(last=False)
 
 def _client_ip():
@@ -175,20 +175,20 @@ def _client_ip():
         return xff.split(',')[0].strip()
     return request.remote_addr or 'unknown'
 
-def _gemini_rate_ok(ip):
+def _ia_rate_ok(ip):
     import time as _time
     now = _time.time()
-    with _gemini_rate_lock:
+    with _ia_rate_lock:
         # purga IPs cuyas marcas expiraron (evita crecer claves sin límite)
-        for k in [k for k, ts in _gemini_rate.items()
+        for k in [k for k, ts in _ia_rate.items()
                   if all(now - t >= _RATE_WINDOW for t in ts)]:
-            del _gemini_rate[k]
-        hits = [t for t in _gemini_rate.get(ip, []) if now - t < _RATE_WINDOW]
+            del _ia_rate[k]
+        hits = [t for t in _ia_rate.get(ip, []) if now - t < _RATE_WINDOW]
         if len(hits) >= _RATE_LIMIT:
-            _gemini_rate[ip] = hits
+            _ia_rate[ip] = hits
             return False
         hits.append(now)
-        _gemini_rate[ip] = hits
+        _ia_rate[ip] = hits
         return True
         
 #Initialise data structures.
@@ -940,10 +940,10 @@ def getCloudStatus():
     })
 
 
-# ── CO2 (módulo en la Raspberry Pi → /co2/) ───────────────────────
+# ── CO2 (módulo en la Raspberry Pi → /co2/modulo/) ───────────────────────
 # La Pi es dueña del hardware y de la secuencia de medición; aquí solo se guardan sus
 # lecturas, se cachea su estado y se le reenvían las órdenes de la interfaz. Detalle del
-# porqué de cada fase y de los tiempos: docs/co2-modulo.md.
+# porqué de cada fase y de los tiempos: chibio_nexus_proyecto/docs/modulo_co2/programacion_y_uso.md.
 _co2_buf  = deque(maxlen=1440)   # ~2 h a una lectura cada 5 s
 _co2_lock = Lock()
 CO2_DIR   = os.path.dirname(os.path.abspath(__file__))
@@ -1016,27 +1016,6 @@ def _co2_guardar(row):
             if nuevo:
                 w.writerow(['ts', 'ppm', 'temp', 'hum'])
             w.writerow([row['ts'], row['ppm'], row.get('temp', ''), row.get('hum', '')])
-
-@application.route('/co2/', methods=['POST'])
-def co2_post():
-    try:
-        d = request.get_json(silent=True)
-        if not isinstance(d, dict):
-            return jsonify({'error': 'JSON inválido'}), 400
-        row = {}
-        for k, (lo, hi) in _CO2_LIMITS.items():
-            if k in d:
-                v = d[k]
-                if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
-                    return jsonify({'error': 'valor inválido: ' + k}), 400
-                row[k] = v
-        if 'ppm' not in row:
-            return jsonify({'error': 'falta ppm'}), 400
-        row['ts'] = int(time.time())
-        _co2_guardar(row)
-        return jsonify({'ok': True})
-    except Exception:
-        return jsonify({'error': 'no se pudo guardar'}), 500
 
 @application.route('/co2/', methods=['GET'])
 def co2_get():
@@ -2988,7 +2967,7 @@ def analyzeProtocol():
     code = None   # si la IA falla, el código igual se devuelve para que se vea qué protocolo hay
     try:
         client_ip = _client_ip()
-        if not _gemini_rate_ok(client_ip):
+        if not _ia_rate_ok(client_ip):
             return jsonify({'error': 'Demasiadas peticiones. Espera un minuto.'}), 429
 
         proto_path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'protocolo.py')
@@ -3002,8 +2981,8 @@ def analyzeProtocol():
             return jsonify({'error': 'protocolo.py está vacío.'}), 400
 
         code_hash = _hashlib.sha256(code.encode()).hexdigest()
-        if code_hash in _gemini_cache:
-            return jsonify({'analysis': _gemini_cache[code_hash], 'code': code, 'cached': True})
+        if code_hash in _ia_cache:
+            return jsonify({'analysis': _ia_cache[code_hash], 'code': code, 'cached': True})
 
         prompt = (
             'Eres un asistente técnico especializado en biorreactores Chi.Bio.\n'
@@ -3022,7 +3001,7 @@ def analyzeProtocol():
         )
 
         text = _ia_request(prompt)
-        _cache_put(_gemini_cache, code_hash, text)
+        _cache_put(_ia_cache, code_hash, text)
         return jsonify({'analysis': text, 'code': code})
 
     except Exception as e:
@@ -3039,7 +3018,7 @@ def generateProtocol():
     """
     try:
         client_ip = _client_ip()
-        if not _gemini_rate_ok(client_ip):
+        if not _ia_rate_ok(client_ip):
             return jsonify({'error': 'Demasiadas peticiones. Espera un minuto.'}), 429
 
         prompt_text = (request.get_json(silent=True) or {}).get('prompt', '').strip()
@@ -3048,8 +3027,8 @@ def generateProtocol():
 
         import hashlib as _hashlib
         prompt_hash = _hashlib.sha256(prompt_text.encode()).hexdigest()
-        if prompt_hash in _gemini_ast_cache:
-            return jsonify({'ast': _gemini_ast_cache[prompt_hash], 'cached': True})
+        if prompt_hash in _ia_ast_cache:
+            return jsonify({'ast': _ia_ast_cache[prompt_hash], 'cached': True})
 
         system_prompt = GENERATE_PROTOCOL_SYSTEM  # Q8: prompt canónico compartido (prompts.py)
 
@@ -3059,7 +3038,7 @@ def generateProtocol():
             text_clean = text_clean.split('\n', 1)[-1].rsplit('```', 1)[0].strip()
         parsed = json.loads(text_clean)
         ast_json = json.dumps(parsed, ensure_ascii=False)
-        _cache_put(_gemini_ast_cache, prompt_hash, ast_json)
+        _cache_put(_ia_ast_cache, prompt_hash, ast_json)
         return jsonify({'ast': ast_json})
 
     except Exception as e:

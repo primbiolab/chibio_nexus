@@ -489,7 +489,7 @@ function _updateChartGrid(){
   }
 }
 
-/* ── CO₂ (ESP32 → Pi → BBB): sondeo de /co2/ solo mientras la gráfica está visible ── */
+/* ── CO₂ (Pi → BBB): sondeo de /co2/ solo mientras la gráfica está visible ── */
 var _co2Data=null, _co2Timer=null;
 function _co2Poll(){
   fetch('/co2/?n=720').then(function(r){return r.ok?r.json():null;}).then(function(d){
@@ -540,7 +540,7 @@ function toggleChart(key){
 /* ══════════════════════════════════════════════════
    Módulo CO₂ — la secuencia corre en la Raspberry Pi.
    Nexus solo muestra el estado que la Pi empuja (GET /co2/modulo/) y le reenvía
-   las órdenes (POST /co2/orden/). El porqué de cada fase: docs/co2-modulo.md.
+   las órdenes (POST /co2/orden/). El porqué de cada fase: chibio_nexus_proyecto/docs/modulo_co2/programacion_y_uso.md.
 ══════════════════════════════════════════════════ */
 var _co2Mod=null;
 var _CO2_FASES={parada:'detenida',purga:'purgando',asentamiento:'asentando',

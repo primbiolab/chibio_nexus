@@ -522,7 +522,7 @@ class PanelControl(ctk.CTk):
         self._verificar_estado()
         self._iniciar_autodeteccion_bbb()
         self._iniciar_auto_refresh()
-        self.after(1500, self._chequear_gemini_key)
+        self.after(1500, self._chequear_clave_ia)
 
     def destroy(self):
         self._autodeteccion_activa = False
@@ -1624,16 +1624,16 @@ class PanelControl(ctk.CTk):
             if client_id and client_secret else None
         )
 
-    def _chequear_gemini_key(self):
+    def _chequear_clave_ia(self):
         config_path = os.path.join(_project_root(), "config.py")
         if not os.path.isfile(config_path):
             return
         try:
             with open(config_path, encoding="utf-8") as f:
                 contenido = f.read()
-            if "your_gemini_api_key_here" in contenido:
+            if "your_anthropic_api_key_here" in contenido:
                 self._set_log(
-                    "Gemini API key es placeholder — edita config.py con tu key real de aistudio.google.com"
+                    "La clave de Claude es el texto de ejemplo — edita config.py con tu key real de console.anthropic.com"
                 )
         except Exception:
             pass
@@ -1732,8 +1732,8 @@ class PanelControl(ctk.CTk):
 
         config_py = os.path.join(proyecto, "config.py")
         lineas.append(
-            "config.py (API key Gemini): ya existe" if os.path.isfile(config_py)
-            else "config.py (API key Gemini): falta -> se va a pedir la key"
+            "config.py (clave de Claude): ya existe" if os.path.isfile(config_py)
+            else "config.py (clave de Claude): falta -> se va a pedir la key"
         )
 
         nssm_ok = self._comando_existe("nssm")
@@ -1820,7 +1820,7 @@ class PanelControl(ctk.CTk):
             )
             + "  · Compartición de red a la BeagleBone\n\n"
             "El proceso puede tardar varios minutos. Durante la instalación se pedirá "
-            + ("la API key de Gemini" + (" y el login de Cloudflare" if usa_tunel else ""))
+            + ("la clave de la API de Claude" + (" y el login de Cloudflare" if usa_tunel else ""))
             + ".\n\n¿Continuar?",
         )
         if not confirmado:

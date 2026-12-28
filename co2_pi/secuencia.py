@@ -5,7 +5,7 @@ El llamador le pasa el tiempo y la última lectura, y recibe cómo deben quedar 
 y, cuando una ventana termina, la medición ya ajustada. Por eso es lo único que se puede
 probar sin hardware (ver tests/test_secuencia_co2.py).
 
-Los tiempos y el porqué de cada uno están en docs/co2-modulo.md.
+Los tiempos y el porqué de cada uno están en chibio_nexus_proyecto/docs/modulo_co2/programacion_y_uso.md.
 """
 import math
 from dataclasses import dataclass, field

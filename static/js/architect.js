@@ -178,7 +178,7 @@ function cloneNodeDeep(n) {
     return c;
 }
 
-// ── Saneado de datos externos (import .chibio, postMessage, Gemini) ──
+// ── Saneado de datos externos (import .chibio, postMessage, IA) ──
 // type/enums/números llegan a innerHTML y a compileFSM: solo se conservan valores conocidos.
 function _sanitizeImportedAST(list) {
   const NUM = ['duration','power','temp','temp_start','temp_end','val','od','speed','p1','p2','zig','count','periodo'];
@@ -851,7 +851,7 @@ function validate(nodes,errs,warns,M){
 function compileFSM(nodes, M, progName) {
     // HF-14: normalizar tipos ANTES de generar el Python. Todos estos campos se
     // interpolan en el código generado; sin esto, un AST manipulado (cliente
-    // atacante o JSON de Gemini malformado) podría inyectar Python arbitrario.
+    // atacante o JSON de la IA malformado) podría inyectar Python arbitrario.
     // El servidor revalida vía AST (HF-01); esto cierra además el camino cliente.
     const _NUM_FIELDS = ['duration','power','temp','temp_start','temp_end','val','od','speed','p1','p2','zig','periodo'];
     const _LEDS  = ['LEDB','LEDC','LEDD','LEDF','LEDG','LEDH','LEDI','LEDV'];
@@ -1209,7 +1209,7 @@ function importExperiment(event){
   event.target.value = ''; // Reset so same file can be reimported
 }
 
-// ── AI ASSISTANT (GEMINI vía servidor) ───────────────────────────
+// ── AI ASSISTANT (CLAUDE vía servidor) ───────────────────────────
 
 function handleAIKeyPress(event) {
     if (event.key === "Enter") {

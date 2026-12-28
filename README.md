@@ -109,6 +109,7 @@ chibio_nexus/
 ├── app.py                     ← Servidor Flask (BeagleBone)
 ├── mock_server.py             ← Servidor simulado (demo sin hardware)
 ├── prompts.py                  ← Prompts de la IA (compartidos por app.py y el simulador)
+├── tests/                     ← Pruebas (pip install pytest; python -m pytest tests)
 ├── co2_pi/                    ← Módulo de CO2 (servicio de la Raspberry Pi)
 ├── protocolos/                ← Protocolos de Architect listos para importar
 ├── lanzador_dev.py            ← Lanzador del simulador

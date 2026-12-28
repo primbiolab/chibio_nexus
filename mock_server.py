@@ -459,7 +459,7 @@ def getCloudStatus():
         'inject_count' : _cloud['inject_count'],
     })
 
-# ── CO2 (módulo en la Pi → /co2/) — paridad con app.py ────────────
+# ── CO2 (módulo en la Pi → /co2/modulo/) — paridad con app.py ────────────
 _co2_buf  = deque(maxlen=1440)
 _co2_lock = Lock()
 CO2_DIR   = os.path.dirname(os.path.abspath(__file__))
@@ -487,27 +487,6 @@ def _co2_guardar(row):
             if nuevo:
                 w.writerow(['ts', 'ppm', 'temp', 'hum'])
             w.writerow([row['ts'], row['ppm'], row.get('temp', ''), row.get('hum', '')])
-
-@app.route('/co2/', methods=['POST'])
-def co2_post():
-    try:
-        d = request.get_json(silent=True)
-        if not isinstance(d, dict):
-            return jsonify({'error': 'JSON inválido'}), 400
-        row = {}
-        for k, (lo, hi) in _CO2_LIMITS.items():
-            if k in d:
-                v = d[k]
-                if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
-                    return jsonify({'error': 'valor inválido: ' + k}), 400
-                row[k] = v
-        if 'ppm' not in row:
-            return jsonify({'error': 'falta ppm'}), 400
-        row['ts'] = int(time.time())
-        _co2_guardar(row)
-        return jsonify({'ok': True})
-    except Exception:
-        return jsonify({'error': 'no se pudo guardar'}), 500
 
 @app.route('/co2/', methods=['GET'])
 def co2_get():
