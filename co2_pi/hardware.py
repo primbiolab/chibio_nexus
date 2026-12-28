@@ -3,8 +3,8 @@
 Bombas por nivel digital a través del DRV8833 (GPIO12 aire, GPIO13 recirculación) y válvula
 por el PWM del kernel (GPIO24). Los enclavamientos viven aquí, no en la secuencia:
 
-- la válvula no se cierra con la bomba de aire encendida (presurizaría el vial);
-- encender la bomba de aire abre la válvula primero;
+- la válvula SÍ se puede cerrar con la bomba de aire encendida (pedido del usuario,
+  2026-12-18); la secuencia automática nunca lo pide;
 - las dos bombas nunca ARRANCAN a la vez (0,5 s de separación): se suman las corrientes de
   arranque (regla O7 de la auditoría del módulo).
 """
@@ -89,15 +89,13 @@ class Hardware:
     def aplicar(self, act):
         """Lleva el hardware al estado pedido respetando los enclavamientos."""
         with self._lock:
-            # 1. Apagar lo que estorba antes de cerrar la válvula.
-            if act.valvula == CERRADA and self._bombas['aire']:
-                self._bomba('aire', False)
+            # 1. Apagar las bombas que ya no se piden.
             if not act.aire and self._bombas['aire']:
                 self._bomba('aire', False)
             if not act.recirculacion and self._bombas['recirculacion']:
                 self._bomba('recirculacion', False)
 
-            # 2. Mover la válvula. Abrir siempre es seguro; cerrar ya tiene el aire apagado.
+            # 2. Mover la válvula.
             if act.valvula != self._valvula:
                 self._mover(VALVULA_US[act.valvula])
                 self._valvula = act.valvula

@@ -163,10 +163,7 @@ function accion(f){
 }
 document.querySelectorAll('[data-b]').forEach(x=>x.onclick=()=>accion(()=>
   orden({accion:'manual',bomba:x.dataset.b,on:!(E.bombas||{})[x.dataset.b]})));
-$('bV').onclick=()=>accion(()=>{
-  if(E.valvula==='abierta'&&(E.bombas||{}).aire)
-    return orden({accion:'manual',bomba:'aire',on:false}).then(()=>orden({accion:'manual',valvula:'cerrada'}));
-  return orden({accion:'manual',valvula:E.valvula==='abierta'?'cerrada':'abierta'});});
+$('bV').onclick=()=>accion(()=>orden({accion:'manual',valvula:E.valvula==='abierta'?'cerrada':'abierta'}));
 $('bS').onclick=()=>accion(()=>orden({accion:'manual',bomba:'aire',on:false}).then(()=>orden({accion:'manual',valvula:'cerrada'})));
 $('bT').onclick=()=>accion(()=>orden({accion:'detener'}));
 function pintar(d){
@@ -288,8 +285,6 @@ class Servicio:
             aire = bool(d.get('on'))
         elif d.get('bomba') == 'recirculacion':
             recirc = bool(d.get('on'))
-        if aire:
-            valvula = sq.ABIERTA      # la bomba de aire exige salida abierta
         return sq.Actuadores(valvula, aire, recirc)
 
     # ── bucle ──
