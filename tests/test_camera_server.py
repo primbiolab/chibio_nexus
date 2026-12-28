@@ -2,7 +2,7 @@
 Servidor de cámara (camera/webrtc_server.py) con cámara SIMULADA: HTTP y /ws/signal reales sobre 127.0.0.1
 (uvicorn en un subproceso), más pruebas en proceso del ring buffer y del bucle de captura.
 
-Cubren los bugs de la auditoría (docs/historial/auditoria_2026-09-18.md, Fase C), ya corregidos en webrtc_server.py.
+Cubren los bugs de la auditoría (2026-09-18, fase C), ya corregidos en webrtc_server.py.
 Nunca se abre la webcam real ni se escucha fuera de 127.0.0.1. Requiere fastapi/aiortc/opencv/websockets.
 """
 import asyncio

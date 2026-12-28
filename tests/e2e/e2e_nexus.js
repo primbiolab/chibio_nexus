@@ -43,7 +43,7 @@ const say = (...a) => { console.log(...a); };
     await p.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
     s = await sys(); say('     servidor sigue con Experiment.ON=', s.Experiment.ON);
 
-    // S3 UIDevice ya NO es global entre pestañas (arreglado 2026-09-23; ver docs/pendientes.md).
+    // S3 UIDevice ya NO es global entre pestañas (arreglado 2026-09-23).
     // Antes: B (sin tocar nada) heredaba el reactor que A hubiera elegido, y una acción de B
     // con "/0" caía sobre el reactor de A. Ahora cada pestaña manda su propio _selM explícito.
     await reset();
@@ -122,7 +122,7 @@ const say = (...a) => { console.log(...a); };
     say('     Set OD vacío →', p.fmt(p.since(m)));
 
     // S9 selects FP tras recargar (arreglado 2026-09-23: nexus.js sincroniza los selects
-    // de config una vez por reactor con lo que el servidor tiene guardado; ver docs/pendientes.md)
+    // de config una vez por reactor con lo que el servidor tiene guardado)
     await reset();
     await p.ev(`$('#FPProtein1').val('GFP'); applyFPPreset(1); toggleFP('FP1');`); await sleep(1500);
     const before = await p.ev(`['FPProtein1','FPExcite1','FPBase1','FPEmit1A','FPEmit1B','FPGain1'].map(i=>i+'='+$('#'+i).val()).join(' ')`);

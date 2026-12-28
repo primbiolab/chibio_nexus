@@ -7,7 +7,7 @@ que se ejecuta el código real de PumpModulation, SetOutput, validadores, etc.
 
 El DoS de memoria vía variables en /injectProtocol/ (antes xfail) se contiene ahora en
 ejecución vía RLIMIT_DATA en app.py, no en el validador: ver
-test_inject_dos_por_variable_se_acepta_y_se_contiene_en_ejecucion y docs/pendientes.md.
+test_inject_dos_por_variable_se_acepta_y_se_contiene_en_ejecucion.
 
 Variable CHIBIO_APP_PATH: apunta a una copia parcheada de app.py (por defecto app.py).
 
@@ -313,8 +313,8 @@ def test_inject_alias_de_str_format_rechazado(client, proto_en_tmp):
     ["sysData[M]['Thermostat']['max'] = 200.0"],
 ])
 def test_inject_reescritura_de_limite_rechazada(client, proto_en_tmp, body):
-    """El codegen nunca escribe ['max']/['min'] (solo ['target'] y campos de Custom):
-    ver docs/historial/auditoria_2026-09-18.md. Sin este chequeo, un protocolo inyectado
+    """El codegen nunca escribe ['max']/['min'] (solo ['target'] y campos de Custom).
+    Sin este chequeo, un protocolo inyectado
     a mano podía subir el 'max' de Heat/Pump/Thermostat y luego SetOutputTarget/
     CalibrateOD lo respetaban como si fuera el límite físico real."""
     r = _post(client, '/injectProtocol/', json={'code': fsm(*body)})
@@ -473,7 +473,7 @@ def test_medir_ausente_desde_hilo_conserva_el_fallo_seguro(appmod, call):
 # estático no puede acotar Mult/Add sobre nombres o sysData[...] (la ramp del
 # Architect usa "*" con nombres, y sysData expone secuencias reales por subscript).
 # El endpoint acepta; la contención ocurre en ejecución vía RLIMIT_DATA (app.py,
-# tras los imports) + el except de _nexus_exec. Ver docs/pendientes.md.
+# tras los imports) + el except de _nexus_exec.
 # ─────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize('body', [
@@ -572,7 +572,7 @@ def test_experiment_start_repetido_no_lo_para(client, appmod, bench, monkeypatch
 # su M explícito. Antes, /getSysdata/ y varios endpoints de acción resolvían "0"
 # contra sysItems['UIDevice'] (server-side, compartido por TODOS los conectados);
 # si una pestaña cambiaba de reactor, cualquier acción de otra pestaña se aplicaba
-# al reactor nuevo sin aviso. Ver docs/pendientes.md y tests/e2e/e2e_nexus.js (S3).
+# al reactor nuevo sin aviso. Ver tests/e2e/e2e_nexus.js (S3).
 # ─────────────────────────────────────────────────────────────
 
 def test_tres_pestanas_concurrentes_no_se_cruzan(appmod):

@@ -4,10 +4,10 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/python-3.8+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python"/>
+  <img src="https://img.shields.io/badge/python-3.7+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python"/>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20BeagleBone-555555?style=flat-square" alt="Platform"/>
   <img src="https://img.shields.io/badge/AI-Claude%20Haiku-D97757?style=flat-square&logo=anthropic&logoColor=white" alt="Claude AI"/>
-  <img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="License"/>
+  <img src="https://img.shields.io/badge/license-GPL--3.0-22C55E?style=flat-square" alt="License"/>
 </p>
 
 ---
@@ -72,6 +72,8 @@ Genera en la raíz del proyecto:
 ---
 
 ## Despliegue en BeagleBone Black
+
+Esta sección describe la instalación directa por USB. El montaje actual usa una Raspberry Pi 4 y servicios systemd, descrito en `docs/operacion/despliegue.md` del repositorio del proyecto.
 
 **Hardware requerido:** [BeagleBone Black](https://beagleboard.org/black) con Debian, dispositivo Chi.Bio por I2C, PC Windows conectado por USB.
 

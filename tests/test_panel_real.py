@@ -3,7 +3,7 @@ Panel Windows (lanzador_real.py): funciones puras y lógica sin ventana (self si
 
 No abre la GUI, no ejecuta .ps1, no toca servicios, red ni firewall, y NO lee el config_pc.py real
 (usa archivos sintéticos en tmp_path). Cubren los bugs de la auditoría
-(docs/historial/auditoria_2026-09-18.md, Fase D), ya corregidos en lanzador_real.py y compilar.ps1.
+(2026-09-18, fase D), ya corregidos en lanzador_real.py y compilar.ps1.
 """
 import http.server
 import os

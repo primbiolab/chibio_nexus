@@ -214,7 +214,7 @@ def test_experiment_toggle_204(client):
 # UIDevice por pestaña: SetOutputTarget/SetOutputOn antes ignoraban el M de la
 # URL y siempre mutaban _ui_device (el flag global) — bug propio del mock,
 # independiente del de app.py, pero necesario cerrar para que una demo de
-# varias pestañas contra el mock tenga sentido. Ver docs/pendientes.md.
+# varias pestañas contra el mock tenga sentido.
 # ─────────────────────────────────────────────────────────────
 
 def test_setoutputtarget_respeta_m_explicito_no_el_global(client):
@@ -243,7 +243,7 @@ def test_getsysdata_con_m_explicito_ignora_el_flag_global(client):
 # ─────────────────────────────────────────────────────────────
 # SetFPMeasurement era un stub puro (solo print, sin M en la URL ni persistencia):
 # los selects de FP en nexus.js no podían sobrevivir a un recargo porque el servidor
-# nunca guardaba nada. Ver docs/pendientes.md (selects FP tras recargar).
+# nunca guardaba nada.
 # ─────────────────────────────────────────────────────────────
 
 def test_setfpmeasurement_persiste_y_respeta_m_explicito(client):

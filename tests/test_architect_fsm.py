@@ -5,7 +5,7 @@ pasa por `_fsm_dedent` + `_validate_protocol_ast` + `_nexus_exec` de app.py (har
 Criterio de éxito de cada caso: el protocolo es aceptado, `Custom.Status` avanza ciclo a ciclo
 hasta 99.0 ("Protocolo Finalizado"), sin errores y sin dosificar de más.
 
-Los bugs de la auditoría (docs/historial/auditoria_2026-09-18.md, Fase A) están corregidos en architect.js.
+Los bugs de la auditoría (2026-09-18, fase A) están corregidos en architect.js.
 Para probar una copia de architect.js:  CHIBIO_ARCHITECT_PATH=<copia> python -m pytest tests/test_architect_fsm.py
 Requiere Node en el PATH (si no, se omiten).
 """
